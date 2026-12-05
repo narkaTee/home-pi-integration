@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Home Pi",
+        "description": "Enter the app's internal URL and a profile ID from Home Pi.",
+        "data": { "url": "App URL", "profile_id": "Profile ID" }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter a valid HTTP or HTTPS app URL.",
+      "invalid_profile": "Enter a valid Home Pi profile ID."
+    }
+  }
+}
