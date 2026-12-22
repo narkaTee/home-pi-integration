@@ -1,19 +1,24 @@
-"""Home Pi conversation integration spike."""
+"""Home Pi integration."""
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-PLATFORMS = [Platform.CONVERSATION]
+PLATFORMS = [Platform.CONVERSATION, Platform.AI_TASK]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up the conversation entity and remove the obsolete RPC token."""
-    if "token" in entry.data:
-        hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != "token"})
+    """Set up the entities configured under this service."""
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
 
 
+async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Apply changes to the service or its subentries."""
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload the entity."""
+    """Unload the service and its entities."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

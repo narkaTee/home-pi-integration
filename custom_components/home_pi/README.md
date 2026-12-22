@@ -1,13 +1,23 @@
-# Home Pi Assist integration
+# Home Pi integration
 
-Add a Home Pi integration entry in Home Assistant and enter the app's internal URL and a profile ID. Add separate entries for different profiles. Existing entries without a profile ID use `default`.
+Choose **Add service** on the Home Pi integration page and enter the server URL and optional Assist bridge token. Then choose **Add conversation agent** or **Add AI Task** on that service to create an entity with its own name and profile. Add more entities to the same service without reentering the connection details.
+
+The Home Assistant app seeds `conversation` and `ai-task`. For a standalone pi-server container, enter its URL in the service and select an existing profile ID, such as `default`, for each entity.
+
+## AI tasks
+
+Select the entity in Home Assistant's **Generate data** action (`ai_task.generate_data`), or set it as the preferred data generation entity in Home Assistant. The action accepts text instructions and an optional structure. Home Pi checks structured results against the requested fields before returning them. Each call starts a fresh Pi session. To inspect its saved transcript, open the Home Pi web UI and select the task's profile.
+
+Attachments, image generation, and evaluation are not supported. AI tasks do not receive Home Assistant tools. Pi can use tools or extensions configured for the selected profile, so only configure capabilities you want automations to use.
+
+## Conversation
 
 Assist streams Pi's assistant text through the HA chat log. Pi keeps conversation history and tool results on disk. The integration keeps the HA conversation ID to Pi session ID mapping in memory, so a Core restart does not preserve that mapping.
 
 ## Enable Assist device control
 
 1. Set a random **Assist bridge token** (`assist_bridge_token`) in the Home Pi app's configuration and restart the app.
-2. Enter the same token when adding or reconfiguring the Home Pi integration. An empty token keeps it text only.
+2. Enter the same token when adding or reconfiguring the Home Pi service. An empty token keeps its conversation agents text only.
 3. Select Home Pi as the conversation agent for your Assist pipeline. Expose a test light to Assist. To test that Pi uses the tools, turn off **Prefer handling commands locally** for that pipeline.
 
 The integration offers Home Assistant's Assist tools for the current turn. Home Assistant executes them with the original request's user, language and device context. Timer tools depend on the originating device's capabilities. Tools expire when the turn ends or its socket closes. Standalone Pi and browser turns do not receive these tools, and no MCP setup is required.

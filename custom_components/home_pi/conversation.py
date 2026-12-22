@@ -5,22 +5,27 @@ from typing import Literal
 
 import aiohttp
 from homeassistant.components import conversation
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import MATCH_ALL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import chat_session, intent, llm
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .assist_tools import AssistTools
+from .const import CONVERSATION
 from .session import InvalidAssistOffer, SessionError, SessionSocket
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities([HomePiConversation(hass, entry)])
+    for subentry in entry.get_subentries_of_type(CONVERSATION):
+        async_add_entities(
+            [HomePiConversation(hass, entry, subentry)],
+            config_subentry_id=subentry.subentry_id,
+        )
 
 
 class HomePiConversation(conversation.ConversationEntity):
@@ -29,10 +34,10 @@ class HomePiConversation(conversation.ConversationEntity):
     _attr_has_entity_name = True
     _attr_supports_streaming = True
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        self._attr_unique_id = f"{entry.entry_id}_assistant"
-        self._profile_id = entry.data.get("profile_id", "default")
-        self._attr_name = f"Home Pi ({self._profile_id})"
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry) -> None:
+        self._attr_unique_id = subentry.subentry_id
+        self._profile_id = subentry.data["profile_id"]
+        self._attr_name = subentry.title
         self._url = entry.data.get("url")
         self._bridge_token = entry.data.get("assist_bridge_token")
         if self._bridge_token:

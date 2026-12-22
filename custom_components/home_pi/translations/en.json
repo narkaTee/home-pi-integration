@@ -2,19 +2,55 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect Home Pi",
-        "description": "Enter the app's internal URL and a profile ID. Set the same optional bridge token in the Home Pi app to enable Assist tools.",
-        "data": { "url": "App URL", "profile_id": "Profile ID", "assist_bridge_token": "Assist bridge token" }
+        "title": "Connect to Home Pi",
+        "description": "Enter the server URL. To enable Assist tools for conversation agents, enter the same optional bridge token configured in the Home Pi app.",
+        "data": { "url": "Server URL", "assist_bridge_token": "Assist bridge token" }
       },
       "reconfigure": {
         "title": "Reconfigure Home Pi",
-        "description": "Enter the current bridge token to keep using Assist tools. Leave it empty to disable them.",
-        "data": { "url": "App URL", "profile_id": "Profile ID", "assist_bridge_token": "Assist bridge token" }
+        "description": "Update the shared server URL. Enter the current bridge token to keep using Assist tools, or leave it empty to disable them.",
+        "data": { "url": "Server URL", "assist_bridge_token": "Assist bridge token" }
       }
     },
-    "error": {
-      "invalid_url": "Enter a valid HTTP or HTTPS app URL.",
-      "invalid_profile": "Enter a valid Home Pi profile ID."
+    "error": { "invalid_url": "Enter a valid HTTP or HTTPS server URL." },
+    "abort": { "already_configured": "This Home Pi server is already configured." }
+  },
+  "config_subentries": {
+    "conversation": {
+      "entry_type": "Conversation agent",
+      "initiate_flow": { "user": "Add conversation agent" },
+      "step": {
+        "user": {
+          "title": "Add conversation agent",
+          "data": { "name": "Name", "profile_id": "Profile ID" }
+        },
+        "reconfigure": {
+          "title": "Reconfigure conversation agent",
+          "data": { "name": "Name", "profile_id": "Profile ID" }
+        }
+      },
+      "error": {
+        "invalid_name": "Enter a name for this entity.",
+        "invalid_profile": "Enter a valid Home Pi profile ID."
+      }
+    },
+    "ai_task_data": {
+      "entry_type": "AI Task",
+      "initiate_flow": { "user": "Add AI Task" },
+      "step": {
+        "user": {
+          "title": "Add AI Task",
+          "data": { "name": "Name", "profile_id": "Profile ID" }
+        },
+        "reconfigure": {
+          "title": "Reconfigure AI Task",
+          "data": { "name": "Name", "profile_id": "Profile ID" }
+        }
+      },
+      "error": {
+        "invalid_name": "Enter a name for this entity.",
+        "invalid_profile": "Enter a valid Home Pi profile ID."
+      }
     }
   }
 }
