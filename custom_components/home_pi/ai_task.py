@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from base64 import b64encode
 from typing import Any
 
 import aiohttp
@@ -16,9 +17,42 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util.json import json_loads
 
 from .const import AI_TASK_DATA
-from .session import SessionError, SessionSocket
+from .session import SessionError, SessionSocket, TurnImage
 
 PARALLEL_UPDATES = 0
+
+# Match the session socket's limits for image turns.
+_MAX_IMAGE_BYTES = 10 * 1024 * 1024
+# Allow the saved transcript to include base64 images and the model reply.
+_MAX_SOCKET_MESSAGE_BYTES = 16 * 1024 * 1024
+_MAX_IMAGES = 8
+_IMAGE_MIME_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+
+
+def _read_images(attachments: list[conversation.Attachment]) -> list[TurnImage]:
+    """Read Home Assistant's resolved image files off the event loop."""
+    if len(attachments) > _MAX_IMAGES:
+        raise HomeAssistantError("Home Pi AI tasks accept up to eight images.")
+    remaining = _MAX_IMAGE_BYTES
+    images: list[TurnImage] = []
+    for attachment in attachments:
+        mime_type = attachment.mime_type.partition(";")[0].strip().lower()
+        if mime_type not in _IMAGE_MIME_TYPES:
+            raise HomeAssistantError(
+                "Home Pi AI tasks accept only JPEG, PNG, GIF, and WebP attachments."
+            )
+        try:
+            with attachment.path.open("rb") as file:
+                data = file.read(remaining + 1)
+        except OSError as err:
+            raise HomeAssistantError("Home Pi could not read an attachment.") from err
+        if not data:
+            raise HomeAssistantError("Home Pi received an empty attachment.")
+        remaining -= len(data)
+        if remaining < 0:
+            raise HomeAssistantError("Home Pi AI task images exceed 10 MiB in total.")
+        images.append({"mimeType": mime_type, "data": b64encode(data).decode("ascii")})
+    return images
 
 
 async def async_setup_entry(
@@ -38,7 +72,10 @@ class HomePiAITask(ai_task.AITaskEntity):
     """Use a selected Pi profile for one-off text and structured data tasks."""
 
     _attr_has_entity_name = True
-    _attr_supported_features = ai_task.AITaskEntityFeature.GENERATE_DATA
+    _attr_supported_features = (
+        ai_task.AITaskEntityFeature.GENERATE_DATA
+        | ai_task.AITaskEntityFeature.SUPPORT_ATTACHMENTS
+    )
 
     def __init__(
         self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry
@@ -52,8 +89,6 @@ class HomePiAITask(ai_task.AITaskEntity):
     async def _async_generate_data(
         self, task: ai_task.GenDataTask, chat_log: conversation.ChatLog
     ) -> ai_task.GenDataTaskResult:
-        if task.attachments:
-            raise HomeAssistantError("Home Pi AI tasks do not support attachments yet.")
         if getattr(task, "llm_api", None) is not None:
             raise HomeAssistantError(
                 "Home Pi AI tasks do not support Home Assistant tools."
@@ -80,11 +115,22 @@ class HomePiAITask(ai_task.AITaskEntity):
 
         try:
             async with asyncio.timeout(90):
-                text = await self._async_run_turn(prompt)
+                images = (
+                    await self.hass.async_add_executor_job(
+                        _read_images, task.attachments
+                    )
+                    if task.attachments
+                    else None
+                )
+                text = await self._async_run_turn(prompt, images)
         except SessionError as err:
             if str(err) == "NOT_FOUND":
                 raise HomeAssistantError(
                     "The configured Home Pi profile was not found."
+                ) from err
+            if str(err) == "IMAGE_INPUT_UNSUPPORTED":
+                raise HomeAssistantError(
+                    "The configured Home Pi profile's model does not support image input."
                 ) from err
             raise HomeAssistantError("Home Pi could not complete the AI task.") from err
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
@@ -111,13 +157,15 @@ class HomePiAITask(ai_task.AITaskEntity):
             conversation_id=chat_log.conversation_id, data=data
         )
 
-    async def _async_run_turn(self, prompt: str) -> str:
+    async def _async_run_turn(self, prompt: str, images: list[TurnImage] | None) -> str:
         """Use a fresh saved session and return only the final assistant reply."""
-        async with self._client.ws_connect(f"{self._url}/api/sessions/ws") as ws:
+        async with self._client.ws_connect(
+            f"{self._url}/api/sessions/ws", max_msg_size=_MAX_SOCKET_MESSAGE_BYTES
+        ) as ws:
             session = SessionSocket(ws, self._profile_id)
             session_id = await session.create_session()
             await session.request("attach", sessionId=session_id)
-            async for _ in session.turn(session_id, prompt):
+            async for _ in session.turn(session_id, prompt, images=images):
                 pass
             # The stream can include assistant text from before a tool call.
             snapshot = await session.request("attach", sessionId=session_id)

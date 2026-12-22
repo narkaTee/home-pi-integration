@@ -1,9 +1,16 @@
 """Client for the Home Pi session socket."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any
+from typing import Any, TypedDict
 
 from aiohttp import ClientWebSocketResponse, WSMsgType
+
+
+class TurnImage(TypedDict):
+    """Base64 image in a Home Pi turn command."""
+
+    mimeType: str
+    data: str
 
 
 class SessionError(Exception):
@@ -70,11 +77,16 @@ class SessionSocket:
         session_id: str,
         text: str,
         *,
+        images: list[TurnImage] | None = None,
         assist: dict | None = None,
         call_tool: Callable[[str, dict], Awaitable[dict]] | None = None,
     ) -> AsyncIterator[dict]:
         """Yield assistant deltas and handle tool calls for this turn only."""
-        fields = {"assist": assist} if assist is not None else {}
+        fields: dict[str, Any] = {}
+        if assist is not None:
+            fields["assist"] = assist
+        if images:
+            fields["images"] = images
         request_id = await self._send("turn", sessionId=session_id, text=text, **fields)
         seen_calls: set[str] = set()
         names = (

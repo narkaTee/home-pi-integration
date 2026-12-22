@@ -8,7 +8,9 @@ The Home Assistant app seeds `conversation` and `ai-task`. For a standalone pi-s
 
 Select the entity in Home Assistant's **Generate data** action (`ai_task.generate_data`), or set it as the preferred data generation entity in Home Assistant. The action accepts text instructions and an optional structure. Home Pi checks structured results against the requested fields before returning them. Each call starts a fresh Pi session. To inspect its saved transcript, open the Home Pi web UI and select the task's profile.
 
-Attachments, image generation, and evaluation are not supported. AI tasks do not receive Home Assistant tools. Pi can use tools or extensions configured for the selected profile, so only configure capabilities you want automations to use.
+Generate data accepts JPEG, PNG, GIF, or WebP attachments, including camera snapshots. Limits apply to the number of images and their combined size. The profile's model must accept image input. Images are sent to the configured model provider and can be stored in the Pi session transcript.
+
+Image generation and evaluation are not supported. AI tasks do not receive Home Assistant tools. Pi can use tools or extensions configured for the selected profile, so only configure capabilities you want automations to use.
 
 ## Conversation
 
