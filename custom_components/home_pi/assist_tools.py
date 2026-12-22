@@ -55,6 +55,8 @@ class AssistTools:
         except Exception:
             _LOGGER.exception("Home Assistant tool %s did not return a result", name)
             return {
-                "data": {"error": "Action outcome is unknown. Do not retry automatically."},
+                "data": {
+                    "error": "Action outcome is unknown. Do not retry automatically."
+                },
                 "error": True,
             }

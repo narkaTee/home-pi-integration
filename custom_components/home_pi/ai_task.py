@@ -22,7 +22,9 @@ PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up one AI task entity per task subentry."""
     for subentry in entry.get_subentries_of_type(AI_TASK_DATA):
@@ -38,7 +40,9 @@ class HomePiAITask(ai_task.AITaskEntity):
     _attr_has_entity_name = True
     _attr_supported_features = ai_task.AITaskEntityFeature.GENERATE_DATA
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry
+    ) -> None:
         self._profile_id = subentry.data["profile_id"]
         self._url = entry.data["url"]
         self._client = async_get_clientsession(hass)
@@ -51,7 +55,9 @@ class HomePiAITask(ai_task.AITaskEntity):
         if task.attachments:
             raise HomeAssistantError("Home Pi AI tasks do not support attachments yet.")
         if getattr(task, "llm_api", None) is not None:
-            raise HomeAssistantError("Home Pi AI tasks do not support Home Assistant tools.")
+            raise HomeAssistantError(
+                "Home Pi AI tasks do not support Home Assistant tools."
+            )
 
         prompt = task.instructions
         if task.structure is not None:
@@ -63,7 +69,9 @@ class HomePiAITask(ai_task.AITaskEntity):
                 )
                 schema_json = json.dumps(schema)
             except (TypeError, ValueError, probatio.Invalid) as err:
-                raise HomeAssistantError("Home Pi could not convert the requested structure.") from err
+                raise HomeAssistantError(
+                    "Home Pi could not convert the requested structure."
+                ) from err
             prompt += (
                 "\n\nReturn only a JSON object matching this schema. "
                 "Do not include Markdown or any text outside the JSON object.\n"
@@ -75,10 +83,14 @@ class HomePiAITask(ai_task.AITaskEntity):
                 text = await self._async_run_turn(prompt)
         except SessionError as err:
             if str(err) == "NOT_FOUND":
-                raise HomeAssistantError("The configured Home Pi profile was not found.") from err
+                raise HomeAssistantError(
+                    "The configured Home Pi profile was not found."
+                ) from err
             raise HomeAssistantError("Home Pi could not complete the AI task.") from err
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            raise HomeAssistantError("Home Pi could not confirm the AI task result.") from err
+            raise HomeAssistantError(
+                "Home Pi could not confirm the AI task result."
+            ) from err
 
         data: Any = text
         if task.structure is not None:
@@ -88,19 +100,25 @@ class HomePiAITask(ai_task.AITaskEntity):
                     raise ValueError("Expected a JSON object")
                 data = task.structure(data)
             except (ValueError, probatio.Invalid) as err:
-                raise HomeAssistantError("Home Pi returned data that did not match the requested structure.") from err
+                raise HomeAssistantError(
+                    "Home Pi returned data that did not match the requested structure."
+                ) from err
 
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=self.entity_id, content=text)
         )
-        return ai_task.GenDataTaskResult(conversation_id=chat_log.conversation_id, data=data)
+        return ai_task.GenDataTaskResult(
+            conversation_id=chat_log.conversation_id, data=data
+        )
 
     async def _async_run_turn(self, prompt: str) -> str:
         """Use a fresh saved session and return only the final assistant reply."""
         async with self._client.ws_connect(f"{self._url}/api/sessions/ws") as ws:
             session = SessionSocket(ws, self._profile_id)
             created = await session.request("create")
-            if not isinstance(created, dict) or not isinstance(session_id := created.get("sessionId"), str):
+            if not isinstance(created, dict) or not isinstance(
+                session_id := created.get("sessionId"), str
+            ):
                 raise SessionError("Invalid Home Pi session")
             await session.request("attach", sessionId=session_id)
             async for _ in session.turn(session_id, prompt):
@@ -118,8 +136,10 @@ class HomePiAITask(ai_task.AITaskEntity):
             if message.get("stopReason") != "stop" or not isinstance(blocks, list):
                 break
             text = "".join(
-                block["text"] for block in blocks
-                if isinstance(block, dict) and block.get("type") == "text"
+                block["text"]
+                for block in blocks
+                if isinstance(block, dict)
+                and block.get("type") == "text"
                 and isinstance(block.get("text"), str)
             ).strip()
             if text:

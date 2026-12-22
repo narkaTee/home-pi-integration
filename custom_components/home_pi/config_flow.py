@@ -6,7 +6,11 @@ from urllib.parse import urlsplit
 import probatio
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .const import AI_TASK_DATA, CONVERSATION, DOMAIN
 
@@ -59,7 +63,9 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if _valid_url(url):
                 data = {
                     "url": url,
-                    "assist_bridge_token": user_input.get("assist_bridge_token", "").strip(),
+                    "assist_bridge_token": user_input.get(
+                        "assist_bridge_token", ""
+                    ).strip(),
                 }
                 title = f"Home Pi ({urlsplit(url).netloc})"
                 if entry is not None:
@@ -73,12 +79,16 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id=step_id,
             errors=errors,
-            data_schema=probatio.Schema({
-                probatio.Required("url", default=values.get("url", DEFAULT_URL)): str,
-                probatio.Optional("assist_bridge_token"): TextSelector(
-                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                ),
-            }),
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(
+                        "url", default=values.get("url", DEFAULT_URL)
+                    ): str,
+                    probatio.Optional("assist_bridge_token"): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                }
+            ),
         )
 
 
@@ -92,7 +102,9 @@ class HomePiEntityFlow(config_entries.ConfigSubentryFlow):
         return self._configure("user", user_input)
 
     async def async_step_reconfigure(self, user_input=None):
-        return self._configure("reconfigure", user_input, self._get_reconfigure_subentry())
+        return self._configure(
+            "reconfigure", user_input, self._get_reconfigure_subentry()
+        )
 
     def _configure(self, step_id, user_input, subentry=None):
         errors = {}
@@ -116,10 +128,12 @@ class HomePiEntityFlow(config_entries.ConfigSubentryFlow):
         return self.async_show_form(
             step_id=step_id,
             errors=errors,
-            data_schema=probatio.Schema({
-                probatio.Required("name", default=name): str,
-                probatio.Required("profile_id", default=profile): str,
-            }),
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required("name", default=name): str,
+                    probatio.Required("profile_id", default=profile): str,
+                }
+            ),
         )
 
 

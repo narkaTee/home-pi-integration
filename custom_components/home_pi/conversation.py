@@ -19,7 +19,9 @@ from .session import InvalidAssistOffer, SessionError, SessionSocket
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     for subentry in entry.get_subentries_of_type(CONVERSATION):
         async_add_entities(
@@ -34,14 +36,18 @@ class HomePiConversation(conversation.ConversationEntity):
     _attr_has_entity_name = True
     _attr_supports_streaming = True
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry
+    ) -> None:
         self._attr_unique_id = subentry.subentry_id
         self._profile_id = subentry.data["profile_id"]
         self._attr_name = subentry.title
         self._url = entry.data.get("url")
         self._bridge_token = entry.data.get("assist_bridge_token")
         if self._bridge_token:
-            self._attr_supported_features = conversation.ConversationEntityFeature.CONTROL
+            self._attr_supported_features = (
+                conversation.ConversationEntityFeature.CONTROL
+            )
         self._client = async_get_clientsession(hass)
         self._sessions: dict[str, str] = {}
 
@@ -57,54 +63,88 @@ class HomePiConversation(conversation.ConversationEntity):
             item.role == "assistant" and item.agent_id == self.entity_id
             for item in chat_log.content
         ):
-            return self._error(user_input, chat_log, "Pi session was lost. Start a new conversation.")
+            return self._error(
+                user_input, chat_log, "Pi session was lost. Start a new conversation."
+            )
         if not self._url:
-            return self._error(user_input, chat_log, "Set up Home Pi again with the app URL.")
+            return self._error(
+                user_input, chat_log, "Set up Home Pi again with the app URL."
+            )
         try:
             async with asyncio.timeout(90):
                 return await self._async_run_turn(user_input, chat_log, session_id)
         except InvalidAssistOffer as err:
-            return self._error(user_input, chat_log, f"Home Pi rejected the Assist tool offer. {err}")
+            return self._error(
+                user_input, chat_log, f"Home Pi rejected the Assist tool offer. {err}"
+            )
         except SessionError as err:
             if str(err) == "SESSION_LOST":
-                return self._error(user_input, chat_log, "Pi session was lost. Start a new conversation.")
+                return self._error(
+                    user_input,
+                    chat_log,
+                    "Pi session was lost. Start a new conversation.",
+                )
             if str(err) == "NOT_FOUND":
-                return self._error(user_input, chat_log, "The configured Home Pi profile was not found.")
+                return self._error(
+                    user_input,
+                    chat_log,
+                    "The configured Home Pi profile was not found.",
+                )
             if str(err) == "SESSION_BUSY":
-                return self._error(user_input, chat_log, "Pi is already processing a turn.")
+                return self._error(
+                    user_input, chat_log, "Pi is already processing a turn."
+                )
             if str(err) == "FORBIDDEN" and self._bridge_token:
-                return self._error(user_input, chat_log, "Home Pi rejected the Assist tool bridge token.")
-            return self._error(user_input, chat_log, "Home Pi could not complete the turn.")
-        except (aiohttp.ClientError, HomeAssistantError, TimeoutError, ValueError):
-            return self._error(user_input, chat_log, "Home Pi could not confirm the result.")
+                return self._error(
+                    user_input,
+                    chat_log,
+                    "Home Pi rejected the Assist tool bridge token.",
+                )
+            return self._error(
+                user_input, chat_log, "Home Pi could not complete the turn."
+            )
+        except aiohttp.ClientError, HomeAssistantError, TimeoutError, ValueError:
+            return self._error(
+                user_input, chat_log, "Home Pi could not confirm the result."
+            )
 
     async def _async_run_turn(self, user_input, chat_log, session_id):
         headers = {}
         tools = None
         if self._bridge_token:
             headers["Authorization"] = f"Bearer {self._bridge_token}"
-            tools = AssistTools(await llm.async_get_api(
-                self.hass, llm.LLM_API_ASSIST, user_input.as_llm_context("home_pi")
-            ))
+            tools = AssistTools(
+                await llm.async_get_api(
+                    self.hass, llm.LLM_API_ASSIST, user_input.as_llm_context("home_pi")
+                )
+            )
         async with self._client.ws_connect(
-            f"{self._url.rstrip('/')}/api/sessions/ws", headers=headers,
+            f"{self._url.rstrip('/')}/api/sessions/ws",
+            headers=headers,
         ) as ws:
             session = SessionSocket(ws, self._profile_id)
             if session_id is None:
                 created = await session.request("create")
-                if not isinstance(created, dict) or not isinstance(created.get("sessionId"), str):
+                if not isinstance(created, dict) or not isinstance(
+                    created.get("sessionId"), str
+                ):
                     raise SessionError("Invalid Home Pi session")
                 session_id = created["sessionId"]
                 self._sessions[chat_log.conversation_id] = session_id
                 # HA owns chat lifetime; remove the mapping when the chat expires.
-                with chat_session.async_get_chat_session(self.hass, chat_log.conversation_id) as chat:
+                with chat_session.async_get_chat_session(
+                    self.hass, chat_log.conversation_id
+                ) as chat:
                     conversation_id = chat_log.conversation_id
-                    chat.async_on_cleanup(lambda: self._sessions.pop(conversation_id, None))
+                    chat.async_on_cleanup(
+                        lambda: self._sessions.pop(conversation_id, None)
+                    )
             await session.request("attach", sessionId=session_id)
             async for _ in chat_log.async_add_delta_content_stream(
                 self.entity_id,
                 session.turn(
-                    session_id, user_input.text,
+                    session_id,
+                    user_input.text,
                     assist=tools.offer() if tools else None,
                     call_tool=tools.call if tools else None,
                 ),
@@ -116,4 +156,6 @@ class HomePiConversation(conversation.ConversationEntity):
     def _error(user_input, chat_log, message):
         response = intent.IntentResponse(language=user_input.language)
         response.async_set_error(intent.IntentResponseErrorCode.UNKNOWN, message)
-        return conversation.ConversationResult(response=response, conversation_id=chat_log.conversation_id)
+        return conversation.ConversationResult(
+            response=response, conversation_id=chat_log.conversation_id
+        )

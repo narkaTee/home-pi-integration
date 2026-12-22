@@ -68,7 +68,9 @@ class SessionSocket:
         fields = {"assist": assist} if assist is not None else {}
         request_id = await self._send("turn", sessionId=session_id, text=text, **fields)
         seen_calls: set[str] = set()
-        names = {tool["name"] for tool in assist["tools"]} if assist is not None else set()
+        names = (
+            {tool["name"] for tool in assist["tools"]} if assist is not None else set()
+        )
         yield {"role": "assistant"}
         accepted = False
         outcome = None
@@ -85,19 +87,25 @@ class SessionSocket:
                 name = frame.get("name")
                 args = frame.get("arguments")
                 if (
-                    call_tool is None or frame.get("turnId") != request_id
+                    call_tool is None
+                    or frame.get("turnId") != request_id
                     or frame.get("profileId") != self.profile_id
                     or frame.get("sessionId") != session_id
-                    or not isinstance(call_id, str) or call_id in seen_calls
-                    or not isinstance(name, str) or name not in names
+                    or not isinstance(call_id, str)
+                    or call_id in seen_calls
+                    or not isinstance(name, str)
+                    or name not in names
                     or not isinstance(args, dict)
                 ):
                     raise SessionError("Unexpected Home Assistant tool call")
                 seen_calls.add(call_id)
                 result = await call_tool(name, args)
                 await self._send(
-                    "tool_result", sessionId=session_id, turnId=request_id,
-                    callId=call_id, result=result,
+                    "tool_result",
+                    sessionId=session_id,
+                    turnId=request_id,
+                    callId=call_id,
+                    result=result,
                 )
                 continue
             if (
@@ -120,7 +128,10 @@ class SessionSocket:
                     message = event.get("message") or {}
                     if message.get("role") != "assistant":
                         continue
-                    if not streamed_text and message.get("stopReason") not in ("error", "aborted"):
+                    if not streamed_text and message.get("stopReason") not in (
+                        "error",
+                        "aborted",
+                    ):
                         for block in message.get("content") or []:
                             if block.get("type") == "text" and block.get("text"):
                                 had_text = True
