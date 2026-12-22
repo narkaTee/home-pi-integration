@@ -56,6 +56,15 @@ class SessionSocket:
             if frame.get("kind") == "response" and frame.get("id") == request_id:
                 return self._result(frame)
 
+    async def create_session(self) -> str:
+        """Create a Pi session and return its ID."""
+        created = await self.request("create")
+        if not isinstance(created, dict) or not isinstance(
+            session_id := created.get("sessionId"), str
+        ):
+            raise SessionError("Invalid Home Pi session")
+        return session_id
+
     async def turn(
         self,
         session_id: str,

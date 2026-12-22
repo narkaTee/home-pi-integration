@@ -124,12 +124,7 @@ class HomePiConversation(conversation.ConversationEntity):
         ) as ws:
             session = SessionSocket(ws, self._profile_id)
             if session_id is None:
-                created = await session.request("create")
-                if not isinstance(created, dict) or not isinstance(
-                    created.get("sessionId"), str
-                ):
-                    raise SessionError("Invalid Home Pi session")
-                session_id = created["sessionId"]
+                session_id = await session.create_session()
                 self._sessions[chat_log.conversation_id] = session_id
                 # HA owns chat lifetime; remove the mapping when the chat expires.
                 with chat_session.async_get_chat_session(

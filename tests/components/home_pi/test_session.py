@@ -21,6 +21,14 @@ async def test_request_skips_unrelated_frames() -> None:
     assert socket.commands == [{"id": "1", "op": "create", "profileId": "conversation"}]
 
 
+@pytest.mark.parametrize("result", [None, {}, {"sessionId": 123}])
+async def test_create_session_rejects_malformed_result(result: dict | None) -> None:
+    """A successful command reply must contain a string session ID."""
+    socket = PiSocket(response(1, result))
+    with pytest.raises(SessionError, match="Invalid Home Pi session"):
+        await SessionSocket(socket, "conversation").create_session()
+
+
 async def test_turn_filters_events_and_deduplicates_streamed_text() -> None:
     """Ignore other profiles and do not emit streamed text again at message end."""
     delta = {"type": "text_delta", "delta": "Hello"}

@@ -115,11 +115,7 @@ class HomePiAITask(ai_task.AITaskEntity):
         """Use a fresh saved session and return only the final assistant reply."""
         async with self._client.ws_connect(f"{self._url}/api/sessions/ws") as ws:
             session = SessionSocket(ws, self._profile_id)
-            created = await session.request("create")
-            if not isinstance(created, dict) or not isinstance(
-                session_id := created.get("sessionId"), str
-            ):
-                raise SessionError("Invalid Home Pi session")
+            session_id = await session.create_session()
             await session.request("attach", sessionId=session_id)
             async for _ in session.turn(session_id, prompt):
                 pass
