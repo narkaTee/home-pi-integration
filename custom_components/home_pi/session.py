@@ -1,6 +1,6 @@
 """Client for the Home Pi session socket."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from aiohttp import ClientWebSocketResponse, WSMsgType
@@ -8,6 +8,10 @@ from aiohttp import ClientWebSocketResponse, WSMsgType
 
 class SessionError(Exception):
     """A session operation failed."""
+
+
+class InvalidAssistOffer(SessionError):
+    """The server rejected the tool definitions for this Assist turn."""
 
 
 class SessionSocket:
@@ -38,7 +42,11 @@ class SessionSocket:
     @staticmethod
     def _result(frame: dict) -> Any:
         if frame.get("ok") is not True:
-            raise SessionError(frame.get("error") or "Session command failed")
+            error = frame.get("error")
+            detail = frame.get("detail")
+            if error == "INVALID_INPUT" and isinstance(detail, str) and detail:
+                raise InvalidAssistOffer(detail)
+            raise SessionError(error or "Session command failed")
         return frame.get("result")
 
     async def request(self, op: str, **fields: Any) -> Any:
@@ -48,9 +56,19 @@ class SessionSocket:
             if frame.get("kind") == "response" and frame.get("id") == request_id:
                 return self._result(frame)
 
-    async def turn(self, session_id: str, text: str) -> AsyncIterator[dict]:
-        """Yield assistant deltas, even if they precede the command response."""
-        request_id = await self._send("turn", sessionId=session_id, text=text)
+    async def turn(
+        self,
+        session_id: str,
+        text: str,
+        *,
+        assist: dict | None = None,
+        call_tool: Callable[[str, dict], Awaitable[dict]] | None = None,
+    ) -> AsyncIterator[dict]:
+        """Yield assistant deltas and handle tool calls for this turn only."""
+        fields = {"assist": assist} if assist is not None else {}
+        request_id = await self._send("turn", sessionId=session_id, text=text, **fields)
+        seen_calls: set[str] = set()
+        names = {tool["name"] for tool in assist["tools"]} if assist is not None else set()
         yield {"role": "assistant"}
         accepted = False
         outcome = None
@@ -61,6 +79,26 @@ class SessionSocket:
             if frame.get("kind") == "response" and frame.get("id") == request_id:
                 self._result(frame)
                 accepted = True
+                continue
+            if frame.get("kind") == "tool_call":
+                call_id = frame.get("callId")
+                name = frame.get("name")
+                args = frame.get("arguments")
+                if (
+                    call_tool is None or frame.get("turnId") != request_id
+                    or frame.get("profileId") != self.profile_id
+                    or frame.get("sessionId") != session_id
+                    or not isinstance(call_id, str) or call_id in seen_calls
+                    or not isinstance(name, str) or name not in names
+                    or not isinstance(args, dict)
+                ):
+                    raise SessionError("Unexpected Home Assistant tool call")
+                seen_calls.add(call_id)
+                result = await call_tool(name, args)
+                await self._send(
+                    "tool_result", sessionId=session_id, turnId=request_id,
+                    callId=call_id, result=result,
+                )
                 continue
             if (
                 frame.get("kind") != "event"

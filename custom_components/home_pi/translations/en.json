@@ -3,8 +3,13 @@
     "step": {
       "user": {
         "title": "Connect Home Pi",
-        "description": "Enter the app's internal URL and a profile ID from Home Pi.",
-        "data": { "url": "App URL", "profile_id": "Profile ID" }
+        "description": "Enter the app's internal URL and a profile ID. Set the same optional bridge token in the Home Pi app to enable Assist tools.",
+        "data": { "url": "App URL", "profile_id": "Profile ID", "assist_bridge_token": "Assist bridge token" }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Home Pi",
+        "description": "Enter the current bridge token to keep using Assist tools. Leave it empty to disable them.",
+        "data": { "url": "App URL", "profile_id": "Profile ID", "assist_bridge_token": "Assist bridge token" }
       }
     },
     "error": {
