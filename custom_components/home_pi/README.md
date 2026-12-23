@@ -1,6 +1,6 @@
 # Home Pi integration
 
-Choose **Add service** on the Home Pi integration page and enter the server URL and optional Assist bridge token. Then choose **Add conversation agent** or **Add AI Task** on that service to create an entity with its own name and profile. Add more entities to the same service without reentering the connection details.
+Choose **Add service** on the Home Pi integration page and enter the server URL and optional Assist bridge token. Then choose **Add conversation agent**, **Add AI Task**, or **Add AI Task Image** on that service to create an entity with its own name and profile. Add more entities to the same service without reentering the connection details.
 
 The Home Assistant app seeds `conversation` and `ai-task`. For a standalone pi-server container, enter its URL in the service and select an existing profile ID, such as `default`, for each entity.
 
@@ -10,7 +10,9 @@ Select the entity in Home Assistant's **Generate data** action (`ai_task.generat
 
 Generate data accepts JPEG, PNG, GIF, or WebP attachments, including camera snapshots. Limits apply to the number of images and their combined size. The profile's model must accept image input. Images are sent to the configured model provider and can be stored in the Pi session transcript.
 
-Image generation and evaluation are not supported. AI tasks do not receive Home Assistant tools. Pi can use tools or extensions configured for the selected profile, so only configure capabilities you want automations to use.
+For **Generate image** (`ai_task.generate_image`), add an **AI Task Image** entity and select a profile with an explicit image provider and model in its Pi settings. The suggested profile ID is `ai-task-image`, but the app does not create it. The action accepts instructions and optional reference images when the model supports them. Home Assistant saves the result in Media. Home Pi also saves the request and outcome in a view only session.
+
+Evaluation is not supported. AI tasks do not receive Home Assistant tools. Generate data can use Pi tools or extensions configured for its profile. Generate image calls the image model directly without running those tools or extensions.
 
 ## Conversation
 

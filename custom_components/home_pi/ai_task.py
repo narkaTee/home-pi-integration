@@ -1,8 +1,8 @@
-"""Run Home Assistant data generation tasks with a Pi profile."""
+"""Run Home Assistant AI tasks with a Pi profile."""
 
 import asyncio
 import json
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from typing import Any
 
 import aiohttp
@@ -16,7 +16,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util.json import json_loads
 
-from .const import AI_TASK_DATA
+from .const import AI_TASK_DATA, AI_TASK_IMAGE
 from .session import SessionError, SessionSocket, TurnImage
 
 PARALLEL_UPDATES = 0
@@ -61,21 +61,21 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up one AI task entity per task subentry."""
-    for subentry in entry.get_subentries_of_type(AI_TASK_DATA):
-        async_add_entities(
-            [HomePiAITask(hass, entry, subentry)],
-            config_subentry_id=subentry.subentry_id,
-        )
+    for kind, entity_class in (
+        (AI_TASK_DATA, HomePiAITask),
+        (AI_TASK_IMAGE, HomePiImageTask),
+    ):
+        for subentry in entry.get_subentries_of_type(kind):
+            async_add_entities(
+                [entity_class(hass, entry, subentry)],
+                config_subentry_id=subentry.subentry_id,
+            )
 
 
-class HomePiAITask(ai_task.AITaskEntity):
-    """Use a selected Pi profile for one-off text and structured data tasks."""
+class HomePiTaskEntity(ai_task.AITaskEntity):
+    """Use a profile and the shared service connection."""
 
     _attr_has_entity_name = True
-    _attr_supported_features = (
-        ai_task.AITaskEntityFeature.GENERATE_DATA
-        | ai_task.AITaskEntityFeature.SUPPORT_ATTACHMENTS
-    )
 
     def __init__(
         self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry
@@ -85,6 +85,22 @@ class HomePiAITask(ai_task.AITaskEntity):
         self._client = async_get_clientsession(hass)
         self._attr_unique_id = subentry.subentry_id
         self._attr_name = subentry.title
+
+    async def _async_read_images(
+        self, attachments: list[conversation.Attachment] | None
+    ) -> list[TurnImage] | None:
+        if attachments:
+            return await self.hass.async_add_executor_job(_read_images, attachments)
+        return None
+
+
+class HomePiAITask(HomePiTaskEntity):
+    """Generate text and structured data."""
+
+    _attr_supported_features = (
+        ai_task.AITaskEntityFeature.GENERATE_DATA
+        | ai_task.AITaskEntityFeature.SUPPORT_ATTACHMENTS
+    )
 
     async def _async_generate_data(
         self, task: ai_task.GenDataTask, chat_log: conversation.ChatLog
@@ -115,13 +131,7 @@ class HomePiAITask(ai_task.AITaskEntity):
 
         try:
             async with asyncio.timeout(90):
-                images = (
-                    await self.hass.async_add_executor_job(
-                        _read_images, task.attachments
-                    )
-                    if task.attachments
-                    else None
-                )
+                images = await self._async_read_images(task.attachments)
                 text = await self._async_run_turn(prompt, images)
         except SessionError as err:
             if str(err) == "NOT_FOUND":
@@ -190,3 +200,64 @@ class HomePiAITask(ai_task.AITaskEntity):
                 return text
             break
         raise SessionError("Home Pi did not return a final text reply")
+
+
+class HomePiImageTask(HomePiTaskEntity):
+    """Generate images without a chat agent."""
+
+    _attr_supported_features = (
+        ai_task.AITaskEntityFeature.GENERATE_IMAGE
+        | ai_task.AITaskEntityFeature.SUPPORT_ATTACHMENTS
+    )
+
+    async def _async_generate_image(
+        self, task: ai_task.GenImageTask, chat_log: conversation.ChatLog
+    ) -> ai_task.GenImageTaskResult:
+        try:
+            async with asyncio.timeout(150):
+                images = await self._async_read_images(task.attachments)
+                fields: dict[str, Any] = {"text": task.instructions}
+                if images:
+                    fields["images"] = images
+                async with self._client.ws_connect(
+                    f"{self._url}/api/sessions/ws",
+                    max_msg_size=_MAX_SOCKET_MESSAGE_BYTES,
+                ) as ws:
+                    session = SessionSocket(ws, self._profile_id)
+                    result = await session.request("generate_image", **fields)
+        except SessionError as err:
+            messages = {
+                "NOT_FOUND": "The configured Home Pi profile was not found.",
+                "IMAGE_MODEL_UNAVAILABLE": "The configured Home Pi image model is unavailable.",
+                "IMAGE_INPUT_UNSUPPORTED": "The configured Home Pi model does not accept reference images.",
+                "IMAGE_OUTPUT_TOO_LARGE": "The generated image exceeds Home Pi's size limit.",
+            }
+            raise HomeAssistantError(
+                messages.get(str(err), "Home Pi could not generate an image.")
+            ) from err
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise HomeAssistantError(
+                "Home Pi could not confirm the image result."
+            ) from err
+
+        image = result.get("image") if isinstance(result, dict) else None
+        if (
+            not isinstance(image, dict)
+            or not isinstance(mime_type := image.get("mimeType"), str)
+            or mime_type not in _IMAGE_MIME_TYPES
+            or not isinstance(data := image.get("data"), str)
+            or not isinstance(model := result.get("model"), str)
+        ):
+            raise HomeAssistantError("Home Pi returned an invalid image.")
+        try:
+            image_data = b64decode(data, validate=True)
+        except ValueError as err:
+            raise HomeAssistantError("Home Pi returned an invalid image.") from err
+        if not image_data:
+            raise HomeAssistantError("Home Pi returned an empty image.")
+        return ai_task.GenImageTaskResult(
+            image_data=image_data,
+            conversation_id=chat_log.conversation_id,
+            mime_type=mime_type,
+            model=model,
+        )

@@ -51,6 +51,24 @@
         "invalid_name": "Enter a name for this entity.",
         "invalid_profile": "Enter a valid Home Pi profile ID."
       }
+    },
+    "ai_task_image": {
+      "entry_type": "AI Task Image",
+      "initiate_flow": { "user": "Add AI Task Image" },
+      "step": {
+        "user": {
+          "title": "Add AI Task Image",
+          "data": { "name": "Name", "profile_id": "Profile ID" }
+        },
+        "reconfigure": {
+          "title": "Reconfigure AI Task Image",
+          "data": { "name": "Name", "profile_id": "Profile ID" }
+        }
+      },
+      "error": {
+        "invalid_name": "Enter a name for this entity.",
+        "invalid_profile": "Enter a valid Home Pi profile ID."
+      }
     }
   }
 }

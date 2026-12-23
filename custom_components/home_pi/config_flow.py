@@ -12,7 +12,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .const import AI_TASK_DATA, CONVERSATION, DOMAIN
+from .const import AI_TASK_DATA, AI_TASK_IMAGE, CONVERSATION, DOMAIN
 
 DEFAULT_URL = "http://local-home-pi:8099"
 PROFILE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -47,6 +47,7 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return {
             CONVERSATION: HomePiConversationFlow,
             AI_TASK_DATA: HomePiAITaskFlow,
+            AI_TASK_IMAGE: HomePiImageTaskFlow,
         }
 
     async def async_step_user(self, user_input=None):
@@ -149,3 +150,10 @@ class HomePiAITaskFlow(HomePiEntityFlow):
 
     default_name = "Home Pi AI Task"
     default_profile = "ai-task"
+
+
+class HomePiImageTaskFlow(HomePiEntityFlow):
+    """Add or change an image generation entity."""
+
+    default_name = "Home Pi AI Task Image"
+    default_profile = "ai-task-image"
