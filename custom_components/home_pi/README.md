@@ -29,3 +29,11 @@ The integration offers Home Assistant's Assist tools for the current turn. Home 
 Do not expose the app port. The bridge token is used only on the trusted internal connection. A dropped connection does not replay the turn or tool calls. An action already sent to Home Assistant may have run even if Pi did not receive the result.
 
 On the HAOS dev VM, use an exposed Demo light to verify an actual state change. Then use a timer capable satellite to verify that a short timer rings on the device that heard the request. A browser without a satellite device ID does not test that behavior.
+
+## Pi Roam pairing preview
+
+In Home Assistant, add a Home Pi service and choose **Pi Roam**. The HAOS dev VM uses `http://127.0.0.1:18799` from HA Core. For a remote Pi Roam server, use an HTTPS origin that HA Core can reach.
+
+In Roam, open the **Home Pi Profile** settings. Under that profile’s **Share**, create a **Viewer** link for **one use**. Do not make the link from Global or workspace settings. In the Pi Roam service in HA, add the corresponding Conversation agent, AI Task, or AI Task Image. Paste the invite link if its address matches the service, or paste just the token after `#` if the browser and HA use different addresses.
+
+HA checks that the invite opens a saved profile of the right type and saves only the resulting sign-in token on that pairing. Conversation pairings create a text-only Assist entity with no Home Assistant tools. AI Task pairings are verified but do not create runnable entities yet. To disconnect, remove the `Home Assistant: <name>` entry from the profile’s **Share** list in Roam and remove the pairing in HA. An administrator can also end that identity’s sign-in in Roam.

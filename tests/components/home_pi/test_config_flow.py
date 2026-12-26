@@ -1,5 +1,7 @@
 """Exercise the setup flows through Home Assistant's config entry manager."""
 
+from unittest.mock import AsyncMock, MagicMock
+
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     SOURCE_USER,
@@ -10,7 +12,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.home_pi.const import AI_TASK_DATA, CONVERSATION, DOMAIN
+from custom_components.home_pi.const import AI_TASK_DATA, CONVERSATION, DOMAIN, PI_ROAM
 
 from .conftest import SERVER_URL
 
@@ -21,11 +23,15 @@ async def test_service_setup_recovers_and_rejects_duplicate(
     """Correct a bad URL, then reject a second entry with the same server."""
     flow = core.config_entries.flow
     result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["last_step"] is False
+    result = await flow.async_configure(result["flow_id"], {"backend": "home_pi"})
+    assert result["last_step"] is True
     result = await flow.async_configure(
         result["flow_id"], {"url": "http://localhost:bad"}
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"url": "invalid_url"}
+    assert result["last_step"] is True
 
     result = await flow.async_configure(
         result["flow_id"],
@@ -38,6 +44,7 @@ async def test_service_setup_recovers_and_rejects_duplicate(
     assert not entry.subentries
 
     duplicate = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    duplicate = await flow.async_configure(duplicate["flow_id"], {"backend": "home_pi"})
     duplicate = await flow.async_configure(duplicate["flow_id"], {"url": SERVER_URL})
     assert duplicate["type"] is FlowResultType.ABORT
     assert duplicate["reason"] == "already_configured"
@@ -96,3 +103,122 @@ async def test_subentry_setup_and_reconfiguration(
         == entity_id
     )
     assert hass.states.get(entity_id) is not None
+
+
+async def test_roam_service_pairs_and_runs_a_text_conversation(
+    core, monkeypatch
+) -> None:
+    """Use a profile-scoped token to carry HA chat turns without tools."""
+    url = "http://127.0.0.1:18799"
+    session = MagicMock()
+    redeemed = session.post.return_value.__aenter__.return_value
+    redeemed.status = 200
+    redeemed.json = AsyncMock(
+        return_value={"open": "/w/root/local/t/target", "token": "signed.in"}
+    )
+    descriptor = session.get.return_value.__aenter__.return_value
+    descriptor.status = 200
+    descriptor.json = AsyncMock(
+        return_value={"name": "Kitchen", "kind": "conversation"}
+    )
+    monkeypatch.setattr(
+        "custom_components.home_pi.config_flow.async_get_clientsession",
+        lambda _hass: session,
+    )
+    flow = core.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await flow.async_configure(result["flow_id"], {"backend": PI_ROAM})
+    assert result["step_id"] == "pi_roam"
+    assert result["last_step"] is True
+    result = await flow.async_configure(result["flow_id"], {"url": url})
+    entry = result["result"]
+    assert entry.data == {"url": url, "backend": PI_ROAM}
+    assert entry.state is ConfigEntryState.LOADED
+
+    subflows = core.config_entries.subentries
+    result = await subflows.async_init(
+        (entry.entry_id, CONVERSATION), context={"source": SOURCE_USER}
+    )
+    assert result["step_id"] == "pair_roam"
+    assert result["last_step"] is True
+    result = await subflows.async_configure(
+        result["flow_id"],
+        {
+            "name": "Kitchen",
+            "invite": "https://elsewhere.test/_pi-roam/invite/#test.invite",
+        },
+    )
+    assert result["errors"] == {"invite": "invalid_invite"}
+    session.post.assert_not_called()
+    result = await subflows.async_configure(
+        result["flow_id"],
+        {"name": "Kitchen", "invite": f"{url}/_pi-roam/invite/#test.invite"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert session.post.call_args.args == (url + "/_pi-roam/invite/",)
+    assert session.post.call_args.kwargs["json"] == {
+        "token": "test.invite",
+        "name": "Home Assistant: Kitchen",
+    }
+    assert session.get.call_args.args == (url + "/x/home-pi/profiles/local/target",)
+    assert session.get.call_args.kwargs["headers"] == {
+        "Authorization": "Bearer signed.in"
+    }
+    assert session.get.call_args.kwargs["allow_redirects"] is False
+    paired = next(iter(entry.subentries.values()))
+    assert paired.data == {
+        "workspace_id": "local",
+        "profile_id": "target",
+        "roam_token": "signed.in",
+    }
+    await core.async_block_till_done()
+    entity = er.async_get(core).async_get_entity_id(
+        "conversation", DOMAIN, paired.subentry_id
+    )
+    assert entity is not None
+    assert core.states.get(entity) is not None
+
+    completed = session.post.return_value.__aenter__.return_value
+    completed.json = AsyncMock(
+        side_effect=[
+            {"kind": "reply", "text": "Hello from Roam"},
+            {"kind": "reply", "text": "I remember"},
+        ]
+    )
+    monkeypatch.setattr(
+        "custom_components.home_pi.roam_conversation.async_get_clientsession",
+        lambda _hass: session,
+    )
+    await core.config_entries.async_reload(entry.entry_id)
+    await core.async_block_till_done()
+    arguments = {"agent_id": entity, "language": "en"}
+    reply = await core.services.async_call(
+        "conversation",
+        "process",
+        {**arguments, "text": "Hi"},
+        blocking=True,
+        return_response=True,
+    )
+    assert reply["response"]["speech"]["plain"]["speech"] == "Hello from Roam"
+    second = await core.services.async_call(
+        "conversation",
+        "process",
+        {**arguments, "text": "Remember?", "conversation_id": reply["conversation_id"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert second["response"]["speech"]["plain"]["speech"] == "I remember"
+    assert session.post.call_args.args == (
+        url + "/x/home-pi/profiles/local/target/conversation",
+    )
+    assert session.post.call_args.kwargs["headers"] == {
+        "Authorization": "Bearer signed.in"
+    }
+    assert session.post.call_args.kwargs["allow_redirects"] is False
+    assert session.post.call_args.kwargs["json"] == {
+        "messages": [
+            {"role": "user", "text": "Hi"},
+            {"role": "assistant", "text": "Hello from Roam"},
+            {"role": "user", "text": "Remember?"},
+        ]
+    }

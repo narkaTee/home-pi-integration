@@ -14,7 +14,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .assist_tools import AssistTools
-from .const import CONVERSATION
+from .const import CONVERSATION, PI_ROAM
+from .roam_conversation import PiRoamConversation
 from .session import InvalidAssistOffer, SessionError, SessionSocket
 
 
@@ -23,9 +24,14 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
+    agent_type = (
+        PiRoamConversation
+        if entry.data.get("backend") == PI_ROAM
+        else HomePiConversation
+    )
     for subentry in entry.get_subentries_of_type(CONVERSATION):
         async_add_entities(
-            [HomePiConversation(hass, entry, subentry)],
+            [agent_type(hass, entry, subentry)],
             config_subentry_id=subentry.subentry_id,
         )
 

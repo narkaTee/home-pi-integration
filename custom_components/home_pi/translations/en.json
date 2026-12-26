@@ -2,72 +2,178 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect to Home Pi",
-        "description": "Enter the server URL. To enable Assist tools for conversation agents, enter the same optional bridge token configured in the Home Pi app.",
-        "data": { "url": "Server URL", "assist_bridge_token": "Assist bridge token" }
+        "title": "Choose a Home Pi backend",
+        "data": {
+          "backend": "Backend"
+        }
       },
       "reconfigure": {
         "title": "Reconfigure Home Pi",
         "description": "Update the shared server URL. Enter the current bridge token to keep using Assist tools, or leave it empty to disable them.",
-        "data": { "url": "Server URL", "assist_bridge_token": "Assist bridge token" }
+        "data": {
+          "url": "Server URL",
+          "assist_bridge_token": "Assist bridge token"
+        }
+      },
+      "home_pi": {
+        "title": "Connect to Home Pi",
+        "description": "Enter the server URL. To enable Assist tools for conversation agents, enter the same optional bridge token configured in the Home Pi app.",
+        "data": {
+          "url": "Server URL",
+          "assist_bridge_token": "Assist bridge token"
+        }
+      },
+      "pi_roam": {
+        "title": "Connect to Pi Roam",
+        "description": "Enter the Pi Roam address reachable from Home Assistant. Profiles are paired individually after adding the service.",
+        "data": {
+          "url": "Pi Roam server URL"
+        }
+      },
+      "reconfigure_roam": {
+        "title": "Reconfigure Pi Roam",
+        "data": {
+          "url": "Pi Roam server URL"
+        }
       }
     },
-    "error": { "invalid_url": "Enter a valid HTTP or HTTPS server URL." },
-    "abort": { "already_configured": "This Home Pi server is already configured." }
+    "error": {
+      "invalid_url": "Enter a valid HTTP or HTTPS server URL.",
+      "invalid_roam_url": "Use HTTPS or a loopback HTTP address."
+    },
+    "abort": {
+      "already_configured": "This Home Pi server is already configured.",
+      "roam_profiles_paired": "Remove the paired profiles before changing the Pi Roam address."
+    }
   },
   "config_subentries": {
     "conversation": {
       "entry_type": "Conversation agent",
-      "initiate_flow": { "user": "Add conversation agent" },
+      "initiate_flow": {
+        "user": "Add conversation agent"
+      },
       "step": {
         "user": {
           "title": "Add conversation agent",
-          "data": { "name": "Name", "profile_id": "Profile ID" }
+          "data": {
+            "name": "Name",
+            "profile_id": "Profile ID"
+          }
         },
         "reconfigure": {
           "title": "Reconfigure conversation agent",
-          "data": { "name": "Name", "profile_id": "Profile ID" }
+          "data": {
+            "name": "Name",
+            "profile_id": "Profile ID"
+          }
+        },
+        "pair_roam": {
+          "title": "Pair a Home Pi Profile",
+          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create a text-only Assist entity. AI Tasks can be paired but cannot run yet.",
+          "data": {
+            "name": "Name",
+            "invite": "Profile invite link or token"
+          }
+        },
+        "rename_roam": {
+          "title": "Rename paired profile in Home Assistant",
+          "data": {
+            "name": "Name"
+          }
         }
       },
       "error": {
         "invalid_name": "Enter a name for this entity.",
-        "invalid_profile": "Enter a valid Home Pi profile ID."
+        "invalid_profile": "Enter a valid Home Pi profile ID.",
+        "invalid_invite": "Use a new invite for this Pi Roam server. Check that the invite has not already been used.",
+        "cannot_connect": "Could not connect to Pi Roam.",
+        "wrong_profile_type": "Choose a configured profile of the matching type. Create a new one-use invite to try again."
       }
     },
     "ai_task_data": {
       "entry_type": "AI Task",
-      "initiate_flow": { "user": "Add AI Task" },
+      "initiate_flow": {
+        "user": "Add AI Task"
+      },
       "step": {
         "user": {
           "title": "Add AI Task",
-          "data": { "name": "Name", "profile_id": "Profile ID" }
+          "data": {
+            "name": "Name",
+            "profile_id": "Profile ID"
+          }
         },
         "reconfigure": {
           "title": "Reconfigure AI Task",
-          "data": { "name": "Name", "profile_id": "Profile ID" }
+          "data": {
+            "name": "Name",
+            "profile_id": "Profile ID"
+          }
+        },
+        "pair_roam": {
+          "title": "Pair a Home Pi Profile",
+          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create a text-only Assist entity. AI Tasks can be paired but cannot run yet.",
+          "data": {
+            "name": "Name",
+            "invite": "Profile invite link or token"
+          }
+        },
+        "rename_roam": {
+          "title": "Rename paired profile in Home Assistant",
+          "data": {
+            "name": "Name"
+          }
         }
       },
       "error": {
         "invalid_name": "Enter a name for this entity.",
-        "invalid_profile": "Enter a valid Home Pi profile ID."
+        "invalid_profile": "Enter a valid Home Pi profile ID.",
+        "invalid_invite": "Use a new invite for this Pi Roam server. Check that the invite has not already been used.",
+        "cannot_connect": "Could not connect to Pi Roam.",
+        "wrong_profile_type": "Choose a configured profile of the matching type. Create a new one-use invite to try again."
       }
     },
     "ai_task_image": {
       "entry_type": "AI Task Image",
-      "initiate_flow": { "user": "Add AI Task Image" },
+      "initiate_flow": {
+        "user": "Add AI Task Image"
+      },
       "step": {
         "user": {
           "title": "Add AI Task Image",
-          "data": { "name": "Name", "profile_id": "Profile ID" }
+          "data": {
+            "name": "Name",
+            "profile_id": "Profile ID"
+          }
         },
         "reconfigure": {
           "title": "Reconfigure AI Task Image",
-          "data": { "name": "Name", "profile_id": "Profile ID" }
+          "data": {
+            "name": "Name",
+            "profile_id": "Profile ID"
+          }
+        },
+        "pair_roam": {
+          "title": "Pair a Home Pi Profile",
+          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create a text-only Assist entity. AI Tasks can be paired but cannot run yet.",
+          "data": {
+            "name": "Name",
+            "invite": "Profile invite link or token"
+          }
+        },
+        "rename_roam": {
+          "title": "Rename paired profile in Home Assistant",
+          "data": {
+            "name": "Name"
+          }
         }
       },
       "error": {
         "invalid_name": "Enter a name for this entity.",
-        "invalid_profile": "Enter a valid Home Pi profile ID."
+        "invalid_profile": "Enter a valid Home Pi profile ID.",
+        "invalid_invite": "Use a new invite for this Pi Roam server. Check that the invite has not already been used.",
+        "cannot_connect": "Could not connect to Pi Roam.",
+        "wrong_profile_type": "Choose a configured profile of the matching type. Create a new one-use invite to try again."
       }
     }
   }
