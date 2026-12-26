@@ -1,12 +1,28 @@
 """Test the Pi Roam Assist socket protocol."""
 
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiohttp import WSMessage, WSMsgType
 
-from custom_components.home_pi.roam_conversation import RoamRunError, _run
+from custom_components.home_pi.roam_conversation import RoamRunError, _run, _validator
+
+
+@pytest.mark.parametrize(
+    "case",
+    json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "packages/protocol/test/fixtures.json"
+        ).read_text()
+    ),
+    ids=lambda case: case["name"],
+)
+def test_shared_wire_schema(case: dict) -> None:
+    """Accept and reject the same frames as the TypeScript validator."""
+    assert _validator(case["type"]).is_valid(case["frame"]) is case["valid"]
 
 
 @pytest.mark.parametrize("outcome", ["reply", "duplicate", "provider_failed"])

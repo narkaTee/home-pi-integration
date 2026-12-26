@@ -21,10 +21,22 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from jsonschema import Draft7Validator
 
 from .assist_tools import AssistTools
+from .roam_assist_schema import ROAM_ASSIST_SCHEMA
 
 MAX_ASSIST_FRAME_BYTES = 256 * 1024
+
+
+def _validator(name: str) -> Draft7Validator:
+    return Draft7Validator({**ROAM_ASSIST_SCHEMA, "$ref": f"#/definitions/{name}"})
+
+
+_RUN = _validator("RoamAssistRun")
+_ANSWER = _validator("RoamAssistAnswer")
+_TOOL_CALL = _validator("RoamAssistToolCall")
+_TOOL_RESULT = _validator("RoamAssistToolResult")
 
 
 class RoamRunError(Exception):
@@ -54,6 +66,8 @@ async def _run(
     for first in range(len(history)):
         frame = {"kind": "run", "messages": history[first:], **offer}
         if len(_encode_frame(frame).encode()) <= MAX_ASSIST_FRAME_BYTES:
+            if not _RUN.is_valid(frame):
+                raise RoamRunError
             await socket.send_json(frame, dumps=_encode_frame)
             break
     else:
@@ -61,39 +75,29 @@ async def _run(
     seen: set[str] = set()
     while True:
         frame = await socket.receive()
-        if frame.type is not WSMsgType.TEXT or not isinstance(
-            message := frame.json(), dict
-        ):
+        if frame.type is not WSMsgType.TEXT:
             raise RoamRunError
-        kind = message.get("kind")
-        if kind == "reply":
-            if not isinstance(text := message.get("text"), str) or not text.strip():
+        message = frame.json()
+        if _ANSWER.is_valid(message):
+            if message["kind"] == "reply":
+                if not message["text"].strip():
+                    raise RoamRunError
+            elif seen:
                 raise RoamRunError
             return message
-        if kind in ("not_configured", "model_unavailable", "provider_failed"):
-            if seen:
-                raise RoamRunError
-            return message
-        if kind != "tool_call":
+        if not _TOOL_CALL.is_valid(message):
             raise RoamRunError
-        name = message.get("name")
-        call_id = message.get("callId")
-        args = message.get("arguments")
-        if (
-            not isinstance(call_id, str)
-            or not call_id
-            or len(call_id) > 64
-            or call_id in seen
-            or len(seen) >= 8
-            or not isinstance(name, str)
-            or name not in tools.tools
-            or not isinstance(args, dict)
-        ):
+        name = message["name"]
+        call_id = message["callId"]
+        args = message["arguments"]
+        if call_id in seen or len(seen) >= 8 or name not in tools.tools:
             raise RoamRunError
         seen.add(call_id)
         result = await tools.call(name, args)
         reply = {"kind": "tool_result", "callId": call_id, **result}
-        if len(_encode_frame(reply).encode()) > MAX_ASSIST_FRAME_BYTES:
+        if not _TOOL_RESULT.is_valid(reply) or (
+            len(_encode_frame(reply).encode()) > MAX_ASSIST_FRAME_BYTES
+        ):
             raise RoamRunError
         await socket.send_json(reply, dumps=_encode_frame)
         if result["error"] and str(result["data"].get("error", "")).startswith(
