@@ -103,6 +103,11 @@ ROAM_ASSIST_SCHEMA = json.loads(
             "kind": {
               "const": "run"
             },
+            "conversationId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
             "prompt": {
               "type": "string",
               "maxLength": 48000

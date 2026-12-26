@@ -14,8 +14,7 @@ from custom_components.home_pi.roam_conversation import RoamRunError, _run, _val
     "case",
     json.loads(
         (
-            Path(__file__).resolve().parents[3]
-            / "packages/protocol/test/fixtures.json"
+            Path(__file__).resolve().parents[3] / "packages/protocol/test/fixtures.json"
         ).read_text()
     ),
     ids=lambda case: case["name"],
@@ -57,9 +56,9 @@ async def test_assist_socket_calls_tool_once(outcome: str) -> None:
     history = [{"role": "user", "text": "Turn on the bed light"}]
     if outcome != "reply":
         with pytest.raises(RoamRunError):
-            await _run(socket, history, tools)
+            await _run(socket, "ha-chat-1", history, tools)
     else:
-        assert await _run(socket, history, tools) == reply
+        assert await _run(socket, "ha-chat-1", history, tools) == reply
     tools.call.assert_awaited_once_with(call["name"], call["arguments"])
     assert socket.send_json.call_args.args[0] == {
         "kind": "tool_result",
@@ -80,7 +79,7 @@ async def test_malformed_reply(frame: dict) -> None:
     tools = MagicMock()
     tools.offer.return_value = {"prompt": "", "tools": []}
     with pytest.raises(RoamRunError):
-        await _run(socket, [{"role": "user", "text": "Hi"}], tools)
+        await _run(socket, "ha-chat-1", [{"role": "user", "text": "Hi"}], tools)
     tools.call.assert_not_called()
 
 
@@ -95,7 +94,9 @@ async def test_frame_limit_discards_old_history_first() -> None:
     tools.offer.return_value = {"prompt": "", "tools": []}
     history = [{"role": "user", "text": "🍐" * 8_000}] * 12
     current = {"role": "user", "text": "Turn on the Bed Light"}
-    await _run(socket, [*history, current], tools)
-    sent = socket.send_json.call_args.args[0]["messages"]
+    await _run(socket, "ha-chat-1", [*history, current], tools)
+    frame = socket.send_json.call_args.args[0]
+    assert frame["conversationId"] == "ha-chat-1"
+    sent = frame["messages"]
     assert sent[-1] == current
     assert len(sent) < len(history) + 1

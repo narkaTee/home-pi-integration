@@ -58,13 +58,21 @@ def _encode_frame(frame: dict) -> str:
 
 
 async def _run(
-    socket: ClientWebSocketResponse, history: list[dict], tools: AssistTools
+    socket: ClientWebSocketResponse,
+    conversation_id: str,
+    history: list[dict],
+    tools: AssistTools,
 ) -> dict:
     offer = tools.offer()
     # Keep the current user message. Older chat context is expendable if the
     # Assist prompt, tool schemas and history exceed the wire limit together.
     for first in range(len(history)):
-        frame = {"kind": "run", "messages": history[first:], **offer}
+        frame = {
+            "kind": "run",
+            "conversationId": conversation_id,
+            "messages": history[first:],
+            **offer,
+        }
         if len(_encode_frame(frame).encode()) <= MAX_ASSIST_FRAME_BYTES:
             if not _RUN.is_valid(frame):
                 raise RoamRunError
@@ -162,7 +170,7 @@ class PiRoamConversation(conversation.ConversationEntity):
                     max_msg_size=MAX_ASSIST_FRAME_BYTES,
                 ) as socket,
             ):
-                answer = await _run(socket, history, tools)
+                answer = await _run(socket, chat_log.conversation_id, history, tools)
         except WSServerHandshakeError as err:
             message = (
                 "Pi Roam no longer grants access to this profile. Check sharing or pair it again."
