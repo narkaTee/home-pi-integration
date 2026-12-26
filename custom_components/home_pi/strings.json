@@ -69,7 +69,7 @@
         },
         "pair_roam": {
           "title": "Pair a Home Pi Profile",
-          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create a text-only Assist entity. AI Tasks can be paired but cannot run yet.",
+          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create an Assist agent that can control entities exposed to Assist. AI Tasks can be paired but cannot run yet.",
           "data": {
             "name": "Name",
             "invite": "Profile invite link or token"
@@ -112,7 +112,7 @@
         },
         "pair_roam": {
           "title": "Pair a Home Pi Profile",
-          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create a text-only Assist entity. AI Tasks can be paired but cannot run yet.",
+          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create an Assist agent that can control entities exposed to Assist. AI Tasks can be paired but cannot run yet.",
           "data": {
             "name": "Name",
             "invite": "Profile invite link or token"
@@ -155,7 +155,7 @@
         },
         "pair_roam": {
           "title": "Pair a Home Pi Profile",
-          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create a text-only Assist entity. AI Tasks can be paired but cannot run yet.",
+          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create an Assist agent that can control entities exposed to Assist. AI Tasks can be paired but cannot run yet.",
           "data": {
             "name": "Name",
             "invite": "Profile invite link or token"

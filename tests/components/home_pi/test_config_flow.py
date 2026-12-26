@@ -1,7 +1,9 @@
 """Exercise the setup flows through Home Assistant's config entry manager."""
 
+import json
 from unittest.mock import AsyncMock, MagicMock
 
+from aiohttp import WSMessage, WSMsgType
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     SOURCE_USER,
@@ -178,16 +180,26 @@ async def test_roam_service_pairs_and_runs_a_text_conversation(
     assert entity is not None
     assert core.states.get(entity) is not None
 
-    completed = session.post.return_value.__aenter__.return_value
-    completed.json = AsyncMock(
+    socket = session.ws_connect.return_value.__aenter__.return_value
+    socket.send_json = AsyncMock()
+    socket.receive = AsyncMock(
         side_effect=[
-            {"kind": "reply", "text": "Hello from Roam"},
-            {"kind": "reply", "text": "I remember"},
+            WSMessage(
+                WSMsgType.TEXT,
+                json.dumps({"kind": "reply", "text": "Hello from Roam"}),
+                None,
+            ),
+            WSMessage(
+                WSMsgType.TEXT,
+                json.dumps({"kind": "reply", "text": "I remember"}),
+                None,
+            ),
         ]
     )
+    session.__aenter__.return_value = session
     monkeypatch.setattr(
-        "custom_components.home_pi.roam_conversation.async_get_clientsession",
-        lambda _hass: session,
+        "custom_components.home_pi.roam_conversation.async_create_clientsession",
+        lambda _hass, **_kwargs: session,
     )
     await core.config_entries.async_reload(entry.entry_id)
     await core.async_block_till_done()
@@ -208,17 +220,16 @@ async def test_roam_service_pairs_and_runs_a_text_conversation(
         return_response=True,
     )
     assert second["response"]["speech"]["plain"]["speech"] == "I remember"
-    assert session.post.call_args.args == (
-        url + "/x/home-pi/profiles/local/target/conversation",
+    assert session.ws_connect.call_args.args == (
+        url + "/x/home-pi/profiles/local/target/conversation/ws",
     )
-    assert session.post.call_args.kwargs["headers"] == {
+    assert session.ws_connect.call_args.kwargs["headers"] == {
         "Authorization": "Bearer signed.in"
     }
-    assert session.post.call_args.kwargs["allow_redirects"] is False
-    assert session.post.call_args.kwargs["json"] == {
-        "messages": [
-            {"role": "user", "text": "Hi"},
-            {"role": "assistant", "text": "Hello from Roam"},
-            {"role": "user", "text": "Remember?"},
-        ]
-    }
+    request = socket.send_json.call_args.args[0]
+    assert request["kind"] == "run"
+    assert request["messages"] == [
+        {"role": "user", "text": "Hi"},
+        {"role": "assistant", "text": "Hello from Roam"},
+        {"role": "user", "text": "Remember?"},
+    ]

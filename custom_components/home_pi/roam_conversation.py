@@ -1,21 +1,112 @@
-"""Provide a text-only Assist conversation backed by a paired Pi Roam profile."""
+"""Provide Assist conversation and tools through a paired Pi Roam profile."""
 
+import asyncio
+import json
 from typing import Literal
 from urllib.parse import quote
 
-from aiohttp import ClientError, ClientTimeout
+from aiohttp import (
+    ClientError,
+    ClientHandlerType,
+    ClientRequest,
+    ClientResponse,
+    ClientWebSocketResponse,
+    WSMsgType,
+    WSServerHandshakeError,
+)
 from homeassistant.components import conversation
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import MATCH_ALL
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import intent
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import intent, llm
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
+
+from .assist_tools import AssistTools
+
+MAX_ASSIST_FRAME_BYTES = 256 * 1024
+
+
+class RoamRunError(Exception):
+    """The socket did not return a valid run result."""
+
+
+async def _no_redirect(
+    request: ClientRequest, handler: ClientHandlerType
+) -> ClientResponse:
+    response = await handler(request)
+    if 300 <= response.status < 400:
+        response.release()
+        raise RoamRunError
+    return response
+
+
+def _encode_frame(frame: dict) -> str:
+    return json.dumps(frame, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+async def _run(
+    socket: ClientWebSocketResponse, history: list[dict], tools: AssistTools
+) -> dict:
+    offer = tools.offer()
+    # Keep the current user message. Older chat context is expendable if the
+    # Assist prompt, tool schemas and history exceed the wire limit together.
+    for first in range(len(history)):
+        frame = {"kind": "run", "messages": history[first:], **offer}
+        if len(_encode_frame(frame).encode()) <= MAX_ASSIST_FRAME_BYTES:
+            await socket.send_json(frame, dumps=_encode_frame)
+            break
+    else:
+        raise RoamRunError
+    seen: set[str] = set()
+    while True:
+        frame = await socket.receive()
+        if frame.type is not WSMsgType.TEXT or not isinstance(
+            message := frame.json(), dict
+        ):
+            raise RoamRunError
+        kind = message.get("kind")
+        if kind == "reply":
+            if not isinstance(text := message.get("text"), str) or not text.strip():
+                raise RoamRunError
+            return message
+        if kind in ("not_configured", "model_unavailable", "provider_failed"):
+            if seen:
+                raise RoamRunError
+            return message
+        if kind != "tool_call":
+            raise RoamRunError
+        name = message.get("name")
+        call_id = message.get("callId")
+        args = message.get("arguments")
+        if (
+            not isinstance(call_id, str)
+            or not call_id
+            or len(call_id) > 64
+            or call_id in seen
+            or len(seen) >= 8
+            or not isinstance(name, str)
+            or name not in tools.tools
+            or not isinstance(args, dict)
+        ):
+            raise RoamRunError
+        seen.add(call_id)
+        result = await tools.call(name, args)
+        reply = {"kind": "tool_result", "callId": call_id, **result}
+        if len(_encode_frame(reply).encode()) > MAX_ASSIST_FRAME_BYTES:
+            raise RoamRunError
+        await socket.send_json(reply, dumps=_encode_frame)
+        if result["error"] and str(result["data"].get("error", "")).startswith(
+            "Action outcome is unknown"
+        ):
+            raise RoamRunError
 
 
 class PiRoamConversation(conversation.ConversationEntity):
-    """Send Assist chat turns to the one paired profile, without HA tools."""
+    """Send Assist requests and bridge tools to the one paired profile."""
 
     _attr_has_entity_name = True
+    _attr_supported_features = conversation.ConversationEntityFeature.CONTROL
 
     def __init__(
         self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry
@@ -24,11 +115,9 @@ class PiRoamConversation(conversation.ConversationEntity):
         self._attr_name = subentry.title
         workspace = quote(subentry.data["workspace_id"], safe="")
         profile = quote(subentry.data["profile_id"], safe="")
-        self._endpoint = (
-            f"{entry.data['url']}/x/home-pi/profiles/{workspace}/{profile}/conversation"
-        )
+        self._endpoint = f"{entry.data['url']}/x/home-pi/profiles/{workspace}/{profile}/conversation/ws"
         self._headers = {"Authorization": f"Bearer {subentry.data['roam_token']}"}
-        self._client = async_get_clientsession(hass)
+        self._hass = hass
 
     @property
     def supported_languages(self) -> list[str] | Literal["*"]:
@@ -53,44 +142,47 @@ class PiRoamConversation(conversation.ConversationEntity):
             )
         ][-25:]
         try:
-            async with self._client.post(
-                self._endpoint,
-                json={"messages": history},
-                headers=self._headers,
-                allow_redirects=False,
-                timeout=ClientTimeout(total=90),
-            ) as response:
-                if response.status in {401, 403, 404}:
-                    return self._error(
-                        user_input,
-                        chat_log,
-                        "Pi Roam no longer grants access to this profile. Check sharing or pair it again.",
-                    )
-                if response.status != 200:
-                    return self._error(
-                        user_input, chat_log, "Pi Roam could not complete the turn."
-                    )
-                answer = await response.json()
-        except ClientError, TimeoutError, ValueError:
+            tools = AssistTools(
+                await llm.async_get_api(
+                    self.hass, llm.LLM_API_ASSIST, user_input.as_llm_context("home_pi")
+                )
+            )
+            async with (
+                async_create_clientsession(
+                    self._hass, auto_cleanup=False, middlewares=(_no_redirect,)
+                ) as client,
+                asyncio.timeout(90),
+                client.ws_connect(
+                    self._endpoint,
+                    headers=self._headers,
+                    max_msg_size=MAX_ASSIST_FRAME_BYTES,
+                ) as socket,
+            ):
+                answer = await _run(socket, history, tools)
+        except WSServerHandshakeError as err:
+            message = (
+                "Pi Roam no longer grants access to this profile. Check sharing or pair it again."
+                if err.status in {401, 403}
+                else "Could not open the Pi Roam conversation connection."
+            )
+            return self._error(user_input, chat_log, message)
+        except ClientError, HomeAssistantError, RoamRunError, TimeoutError, ValueError:
             return self._error(
                 user_input,
                 chat_log,
-                "Could not reach Pi Roam or the request timed out.",
+                "Pi Roam could not confirm the result. Check Home Assistant before retrying.",
             )
-        if (
-            not isinstance(answer, dict)
-            or answer.get("kind") != "reply"
-            or not isinstance(text := answer.get("text"), str)
-            or not text.strip()
-        ):
-            reason = answer.get("kind") if isinstance(answer, dict) else None
+        if answer["kind"] != "reply":
             message = {
                 "not_configured": "The Pi Roam profile is not configured for conversation.",
                 "model_unavailable": "Pi Roam could not use this profile's model. Check the provider and model in the profile settings.",
-            }.get(reason, "The Pi Roam provider did not return a reply.")
+                "provider_failed": "The Pi Roam provider did not return a reply.",
+            }[answer["kind"]]
             return self._error(user_input, chat_log, message)
         chat_log.async_add_assistant_content_without_tools(
-            conversation.AssistantContent(agent_id=self.entity_id, content=text)
+            conversation.AssistantContent(
+                agent_id=self.entity_id, content=answer["text"]
+            )
         )
         return conversation.async_get_result_from_chat_log(user_input, chat_log)
 
