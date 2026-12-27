@@ -1,0 +1,164 @@
+[
+	{
+		"name": "run with an Assist tool offer",
+		"type": "RoamAssistRun",
+		"valid": true,
+		"frame": {
+			"kind": "run",
+			"conversationId": "ha-chat-1",
+			"messages": [{ "role": "user", "text": "Read the bed light" }],
+			"prompt": "Use Assist",
+			"tools": [
+				{
+					"name": "ha__get_state",
+					"description": "Read a device",
+					"parameters": {
+						"type": "object",
+						"properties": { "name": { "type": "string" } }
+					}
+				}
+			]
+		}
+	},
+	{
+		"name": "unknown history field",
+		"type": "RoamAssistRun",
+		"valid": false,
+		"frame": {
+			"kind": "run",
+			"messages": [{ "role": "user", "text": "Hi", "extra": true }],
+			"prompt": "",
+			"tools": []
+		}
+	},
+	{
+		"name": "wrong parameter schema type",
+		"type": "RoamAssistRun",
+		"valid": false,
+		"frame": {
+			"kind": "run",
+			"messages": [{ "role": "user", "text": "Hi" }],
+			"prompt": "",
+			"tools": [
+				{
+					"name": "ha__get_state",
+					"description": "Read",
+					"parameters": { "type": "array" }
+				}
+			]
+		}
+	},
+	{
+		"name": "offered tool name with a trailing newline",
+		"type": "RoamAssistRun",
+		"valid": false,
+		"frame": {
+			"kind": "run",
+			"messages": [{ "role": "user", "text": "Hi" }],
+			"prompt": "",
+			"tools": [
+				{
+					"name": "ha__get_state\n",
+					"description": "Read",
+					"parameters": { "type": "object" }
+				}
+			]
+		}
+	},
+	{
+		"name": "tool call with object arguments",
+		"type": "RoamAssistToolCall",
+		"valid": true,
+		"frame": {
+			"kind": "tool_call",
+			"callId": "1",
+			"name": "ha__get_state",
+			"arguments": { "name": "Bed Light" }
+		}
+	},
+	{
+		"name": "tool call with array arguments",
+		"type": "RoamAssistToolCall",
+		"valid": false,
+		"frame": {
+			"kind": "tool_call",
+			"callId": "1",
+			"name": "ha__get_state",
+			"arguments": []
+		}
+	},
+	{
+		"name": "tool call name with a trailing newline",
+		"type": "RoamAssistToolCall",
+		"valid": false,
+		"frame": {
+			"kind": "tool_call",
+			"callId": "1",
+			"name": "ha__get_state\n",
+			"arguments": {}
+		}
+	},
+	{
+		"name": "tool call missing the HA prefix",
+		"type": "RoamAssistToolCall",
+		"valid": false,
+		"frame": {
+			"kind": "tool_call",
+			"callId": "1",
+			"name": "get_state",
+			"arguments": {}
+		}
+	},
+	{
+		"name": "matching wire result with opaque data",
+		"type": "RoamAssistToolResult",
+		"valid": true,
+		"frame": {
+			"kind": "tool_result",
+			"callId": "1",
+			"data": { "state": ["on"] },
+			"error": false
+		}
+	},
+	{
+		"name": "result in the legacy envelope",
+		"type": "RoamAssistToolResult",
+		"valid": false,
+		"frame": {
+			"id": "2",
+			"op": "tool_result",
+			"turnId": "1",
+			"callId": "1",
+			"result": { "data": {}, "error": false }
+		}
+	},
+	{
+		"name": "result with a string error flag",
+		"type": "RoamAssistToolResult",
+		"valid": false,
+		"frame": {
+			"kind": "tool_result",
+			"callId": "1",
+			"data": {},
+			"error": "false"
+		}
+	},
+	{
+		"name": "terminal text reply",
+		"type": "RoamAssistAnswer",
+		"valid": true,
+		"frame": { "kind": "reply", "text": "The bed light is on." }
+	},
+	{
+		"name": "terminal failure",
+		"type": "RoamAssistAnswer",
+		"valid": true,
+		"frame": { "kind": "provider_failed" }
+	},
+	{
+		"name": "empty terminal reply",
+		"type": "RoamAssistAnswer",
+		"valid": false,
+		"frame": { "kind": "reply", "text": "" }
+	}
+]

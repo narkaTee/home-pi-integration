@@ -1,0 +1,149 @@
+[
+	{
+		"name": "create profile session",
+		"type": "command",
+		"frame": { "id": "1", "op": "create", "profileId": "conversation" },
+		"valid": true
+	},
+	{
+		"name": "turn with system prompt and tools",
+		"type": "command",
+		"frame": {
+			"id": "2",
+			"op": "turn",
+			"profileId": "conversation",
+			"sessionId": "sess-1",
+			"text": "Hi",
+			"systemPrompt": "Custom prompt",
+			"assist": { "prompt": "", "tools": [] }
+		},
+		"valid": true
+	},
+	{
+		"name": "turn must target a session",
+		"type": "command",
+		"frame": {
+			"id": "2",
+			"op": "turn",
+			"profileId": "conversation",
+			"text": "Hi"
+		},
+		"valid": false
+	},
+	{
+		"name": "system prompt override is turn only",
+		"type": "command",
+		"frame": {
+			"id": "2",
+			"op": "create",
+			"profileId": "conversation",
+			"systemPrompt": "Custom prompt"
+		},
+		"valid": false
+	},
+	{
+		"name": "image command is not scoped to an existing session",
+		"type": "command",
+		"frame": {
+			"id": "2",
+			"op": "generate_image",
+			"profileId": "conversation",
+			"text": "Draw an apple",
+			"images": [{ "mimeType": "image/png", "data": "aW1hZ2U=" }]
+		},
+		"valid": true
+	},
+	{
+		"name": "tool result payload must be an object",
+		"type": "command",
+		"frame": {
+			"id": "3",
+			"op": "tool_result",
+			"profileId": "conversation",
+			"sessionId": "sess-1",
+			"turnId": "2",
+			"callId": "1",
+			"result": { "error": false, "data": [] }
+		},
+		"valid": false
+	},
+	{
+		"name": "errors may lack a correlatable request ID",
+		"type": "frame",
+		"frame": {
+			"kind": "response",
+			"id": null,
+			"ok": false,
+			"error": "INVALID_INPUT"
+		},
+		"valid": true
+	},
+	{
+		"name": "success flag must be a boolean",
+		"type": "frame",
+		"frame": { "kind": "response", "id": "1", "ok": "true" },
+		"valid": false
+	},
+	{
+		"name": "profile event may omit a session ID",
+		"type": "frame",
+		"frame": {
+			"kind": "event",
+			"type": "profile_deleted",
+			"profileId": "conversation"
+		},
+		"valid": true
+	},
+	{
+		"name": "tool call includes the originating turn",
+		"type": "frame",
+		"frame": {
+			"kind": "tool_call",
+			"profileId": "conversation",
+			"sessionId": "sess-1",
+			"turnId": "2",
+			"callId": "1",
+			"name": "ha__GetDateTime",
+			"arguments": {}
+		},
+		"valid": true
+	},
+	{
+		"name": "tool call arguments are not positional",
+		"type": "frame",
+		"frame": {
+			"kind": "tool_call",
+			"profileId": "conversation",
+			"sessionId": "sess-1",
+			"turnId": "2",
+			"callId": "1",
+			"name": "ha__GetDateTime",
+			"arguments": []
+		},
+		"valid": false
+	},
+	{
+		"name": "Pi text delta is a string",
+		"type": "pi_event",
+		"frame": {
+			"type": "message_update",
+			"assistantMessageEvent": { "type": "text_delta", "delta": "Hi" }
+		},
+		"valid": true
+	},
+	{
+		"name": "Pi text delta is not a number",
+		"type": "pi_event",
+		"frame": {
+			"type": "message_update",
+			"assistantMessageEvent": { "type": "text_delta", "delta": 5 }
+		},
+		"valid": false
+	},
+	{
+		"name": "turn outcome has a known status",
+		"type": "outcome",
+		"frame": { "status": "aborted" },
+		"valid": true
+	}
+]

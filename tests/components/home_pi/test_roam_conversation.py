@@ -13,9 +13,9 @@ from custom_components.home_pi.roam_conversation import RoamRunError, _run, _val
 @pytest.mark.parametrize(
     "case",
     json.loads(
-        (
-            Path(__file__).resolve().parents[3] / "packages/protocol/test/fixtures.json"
-        ).read_text()
+        (Path(__file__).with_name("fixtures") / "fixtures.json").read_text(
+            encoding="utf-8"
+        )
     ),
     ids=lambda case: case["name"],
 )

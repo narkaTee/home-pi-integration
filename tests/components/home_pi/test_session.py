@@ -20,10 +20,9 @@ from .pi_socket import SESSION_ID, PiSocket, event, response
 @pytest.mark.parametrize(
     "case",
     json.loads(
-        (
-            Path(__file__).resolve().parents[3]
-            / "packages/protocol/test/session-fixtures.json"
-        ).read_text()
+        (Path(__file__).with_name("fixtures") / "session-fixtures.json").read_text(
+            encoding="utf-8"
+        )
     ),
     ids=lambda case: case["name"],
 )
