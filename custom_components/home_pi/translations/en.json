@@ -82,7 +82,7 @@
         },
         "pair_roam": {
           "title": "Pair a Home Pi Profile",
-          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create an Assist agent that can control entities exposed to Assist. AI Tasks can be paired but cannot run yet.",
+          "description": "In Pi Roam, open the conversation profile settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. The paired agent can control entities exposed to Assist.",
           "data": {
             "name": "Name",
             "invite": "Profile invite link or token"
@@ -100,7 +100,7 @@
         "invalid_profile": "Enter a valid Home Pi profile ID.",
         "invalid_invite": "Use a new invite for this Pi Roam server. Check that the invite has not already been used.",
         "cannot_connect": "Could not connect to Pi Roam.",
-        "wrong_profile_type": "Choose a configured profile of the matching type. Create a new one-use invite to try again."
+        "wrong_profile_type": "Choose a configured conversation profile. Create a new one-use invite to try again."
       }
     },
     "ai_task_data": {
@@ -122,28 +122,11 @@
             "name": "Name",
             "profile_id": "Profile ID"
           }
-        },
-        "pair_roam": {
-          "title": "Pair a Home Pi Profile",
-          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create an Assist agent that can control entities exposed to Assist. AI Tasks can be paired but cannot run yet.",
-          "data": {
-            "name": "Name",
-            "invite": "Profile invite link or token"
-          }
-        },
-        "rename_roam": {
-          "title": "Rename paired profile in Home Assistant",
-          "data": {
-            "name": "Name"
-          }
         }
       },
       "error": {
         "invalid_name": "Enter a name for this entity.",
-        "invalid_profile": "Enter a valid Home Pi profile ID.",
-        "invalid_invite": "Use a new invite for this Pi Roam server. Check that the invite has not already been used.",
-        "cannot_connect": "Could not connect to Pi Roam.",
-        "wrong_profile_type": "Choose a configured profile of the matching type. Create a new one-use invite to try again."
+        "invalid_profile": "Enter a valid Home Pi profile ID."
       }
     },
     "ai_task_image": {
@@ -165,28 +148,11 @@
             "name": "Name",
             "profile_id": "Profile ID"
           }
-        },
-        "pair_roam": {
-          "title": "Pair a Home Pi Profile",
-          "description": "In Pi Roam, open the profile Settings and create a one-use Viewer invite from Share. Paste its link if the address matches this service, or paste only the token after #. Conversation profiles create an Assist agent that can control entities exposed to Assist. AI Tasks can be paired but cannot run yet.",
-          "data": {
-            "name": "Name",
-            "invite": "Profile invite link or token"
-          }
-        },
-        "rename_roam": {
-          "title": "Rename paired profile in Home Assistant",
-          "data": {
-            "name": "Name"
-          }
         }
       },
       "error": {
         "invalid_name": "Enter a name for this entity.",
-        "invalid_profile": "Enter a valid Home Pi profile ID.",
-        "invalid_invite": "Use a new invite for this Pi Roam server. Check that the invite has not already been used.",
-        "cannot_connect": "Could not connect to Pi Roam.",
-        "wrong_profile_type": "Choose a configured profile of the matching type. Create a new one-use invite to try again."
+        "invalid_profile": "Enter a valid Home Pi profile ID."
       }
     }
   }

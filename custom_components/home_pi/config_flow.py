@@ -54,8 +54,12 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @classmethod
     @callback
-    def async_get_supported_subentry_types(cls, config_entry):
-        """Expose the add buttons on the service page."""
+    def async_get_supported_subentry_types(
+        cls, config_entry: config_entries.ConfigEntry
+    ) -> dict[str, type[config_entries.ConfigSubentryFlow]]:
+        """Expose the supported entity types for this service's backend."""
+        if config_entry.data.get("backend") == PI_ROAM:
+            return {CONVERSATION: HomePiConversationFlow}
         return {
             CONVERSATION: HomePiConversationFlow,
             AI_TASK_DATA: HomePiAITaskFlow,

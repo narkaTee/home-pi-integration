@@ -16,7 +16,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_PROMPT
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, UnknownHandler
 from homeassistant.helpers import chat_session, llm
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import BooleanSelector, TemplateSelector
@@ -24,7 +24,13 @@ from jmespath import search
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.home_pi.connection import CONNECTION_PATH
-from custom_components.home_pi.const import AI_TASK_DATA, CONVERSATION, DOMAIN, PI_ROAM
+from custom_components.home_pi.const import (
+    AI_TASK_DATA,
+    AI_TASK_IMAGE,
+    CONVERSATION,
+    DOMAIN,
+    PI_ROAM,
+)
 
 from .conftest import SERVER_URL
 from .pi_socket import PiPeer, PiTurn
@@ -97,6 +103,11 @@ async def test_service_setup_recovers_and_rejects_duplicate(
     assert entry is not None
     assert entry.state is ConfigEntryState.LOADED
     assert entry.data == {"url": SERVER_URL, "assist_bridge_token": "test-token"}
+    assert set(entry.supported_subentry_types) == {
+        CONVERSATION,
+        AI_TASK_DATA,
+        AI_TASK_IMAGE,
+    }
     assert not entry.subentries
 
     duplicate = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
@@ -447,8 +458,15 @@ async def test_roam_service_pairs_and_runs_a_text_conversation(
     assert entry is not None
     assert entry.data == {"url": url, "backend": PI_ROAM}
     assert entry.state is ConfigEntryState.LOADED
+    assert set(entry.supported_subentry_types) == {CONVERSATION}
 
     subflows = core.config_entries.subentries
+    for kind in (AI_TASK_DATA, AI_TASK_IMAGE):
+        with pytest.raises(UnknownHandler, match=f"does not support subentry '{kind}'"):
+            await subflows.async_init(
+                (entry.entry_id, kind), context={"source": SOURCE_USER}
+            )
+    session.post.assert_not_called()
     result = await subflows.async_init(
         (entry.entry_id, CONVERSATION), context={"source": SOURCE_USER}
     )
