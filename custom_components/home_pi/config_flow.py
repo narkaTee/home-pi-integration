@@ -10,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import llm
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    Selector,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -265,7 +266,7 @@ class HomePiEntityFlow(config_entries.ConfigSubentryFlow):
                     )
                 return self.async_create_entry(title=name, data=data)
 
-        fields = {
+        fields: dict[probatio.Required | probatio.Optional, type[str] | Selector] = {
             probatio.Required("name", default=name): str,
             probatio.Required("profile_id", default=profile): str,
         }

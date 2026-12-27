@@ -6,6 +6,7 @@ import logging
 import probatio
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
+from homeassistant.util.json import JsonObjectType
 
 from .session_protocol import AssistToolOffer, AssistToolResult
 
@@ -43,7 +44,7 @@ class AssistTools:
             ],
         }
 
-    async def call(self, name: str, arguments: dict[str, object]) -> AssistToolResult:
+    async def call(self, name: str, arguments: JsonObjectType) -> AssistToolResult:
         try:
             async with asyncio.timeout(15):
                 result = await self.api.async_call_tool(

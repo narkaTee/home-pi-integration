@@ -73,13 +73,13 @@ class HomePiConversation(conversation.ConversationEntity):
             return self._error(
                 user_input, chat_log, "Pi session was lost. Start a new conversation."
             )
-        if not self._url:
+        if not (url := self._url):
             return self._error(
                 user_input, chat_log, "Set up Home Pi again with the app URL."
             )
         try:
             async with asyncio.timeout(90):
-                return await self._async_run_turn(user_input, chat_log, session_id)
+                return await self._async_run_turn(url, user_input, chat_log, session_id)
         except conversation.ConverseError as err:
             return err.as_conversation_result()
         except InvalidAssistOffer as err:
@@ -117,7 +117,13 @@ class HomePiConversation(conversation.ConversationEntity):
                 user_input, chat_log, "Home Pi could not confirm the result."
             )
 
-    async def _async_run_turn(self, user_input, chat_log, session_id):
+    async def _async_run_turn(
+        self,
+        url: str,
+        user_input: conversation.ConversationInput,
+        chat_log: conversation.ChatLog,
+        session_id: str | None,
+    ) -> conversation.ConversationResult:
         headers = {}
         tools = None
         system_prompt = None
@@ -131,25 +137,30 @@ class HomePiConversation(conversation.ConversationEntity):
             )
             if chat_log.llm_api is not None:
                 tools = AssistTools(chat_log.llm_api)
-            system_prompt = chat_log.content[0].content
+            system_content = chat_log.content[0]
+            if system_content.role != "system":
+                raise SessionError("Home Assistant did not provide a system prompt")
+            system_prompt = system_content.content
             if tools and tools.tools:
                 system_prompt = f"{system_prompt}\n{ASSIST_TOOL_PREFIX_HINT}"
         async with self._client.ws_connect(
-            f"{self._url.rstrip('/')}/api/sessions/ws",
+            f"{url.rstrip('/')}/api/sessions/ws",
             headers=headers,
         ) as ws:
             session = SessionSocket(ws, self._profile_id)
             if session_id is None:
                 session_id = await session.create_session()
-                self._sessions[chat_log.conversation_id] = session_id
+                conversation_id = chat_log.conversation_id
+                self._sessions[conversation_id] = session_id
+
+                def cleanup_session() -> None:
+                    self._sessions.pop(conversation_id, None)
+
                 # HA owns chat lifetime; remove the mapping when the chat expires.
                 with chat_session.async_get_chat_session(
-                    self.hass, chat_log.conversation_id
+                    self.hass, conversation_id
                 ) as chat:
-                    conversation_id = chat_log.conversation_id
-                    chat.async_on_cleanup(
-                        lambda: self._sessions.pop(conversation_id, None)
-                    )
+                    chat.async_on_cleanup(cleanup_session)
             await session.attach(session_id)
             async for _ in chat_log.async_add_delta_content_stream(
                 self.entity_id,

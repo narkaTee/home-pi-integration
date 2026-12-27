@@ -7,6 +7,7 @@ import pytest
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from jmespath import search
 from pytest_homeassistant.common import MockConfigEntry
 
 from .pi_socket import SESSION_ID, PiPeer, PiTurn, ToolCall
@@ -29,7 +30,7 @@ async def test_conversation_reuses_the_saved_pi_session(
         return_response=True,
     )
     assert result is not None
-    assert result["response"]["speech"]["plain"]["speech"] == "Hello"
+    assert search("response.speech.plain.speech", result) == "Hello"
     chat_id = result["conversation_id"]
     second_start = len(peer.commands)
     result = await hass.services.async_call(
@@ -41,7 +42,7 @@ async def test_conversation_reuses_the_saved_pi_session(
     )
     assert result is not None
     assert result["conversation_id"] == chat_id
-    assert result["response"]["speech"]["plain"]["speech"] == "Still here"
+    assert search("response.speech.plain.speech", result) == "Still here"
     assert connect.call_count == 2
     second = peer.commands[second_start:]
     assert [command["op"] for command in second] == ["attach", "turn"]
@@ -84,7 +85,7 @@ async def test_conversation_executes_an_assist_tool(
         return_response=True,
     )
     assert result is not None
-    assert result["response"]["speech"]["plain"]["speech"] == "The switch is on"
+    assert search("response.speech.plain.speech", result) == "The switch is on"
     assert hass.states.is_state(helper_id, "on")
     assert connect.call_args.kwargs["headers"] == {"Authorization": "Bearer test-token"}
     turn = next(command for command in peer.commands if command["op"] == "turn")
@@ -118,5 +119,5 @@ async def test_conversation_executes_an_assist_tool(
         return_response=True,
     )
     assert follow_up is not None
-    assert follow_up["response"]["speech"]["plain"]["speech"] == "Yes"
+    assert search("response.speech.plain.speech", follow_up) == "Yes"
     assert peer.commands[-1]["systemPrompt"] == turn["systemPrompt"]

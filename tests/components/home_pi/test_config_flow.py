@@ -5,17 +5,21 @@ from collections.abc import Callable
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 from aiohttp import WSMessage, WSMsgType
+from homeassistant.components import conversation
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     SOURCE_USER,
     ConfigEntryState,
+    SubentryFlowContext,
+    SubentryFlowResult,
 )
 from homeassistant.const import CONF_PROMPT
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import chat_session, llm
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import llm
 from homeassistant.helpers.selector import TemplateSelector
+from jmespath import search
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.home_pi.const import AI_TASK_DATA, CONVERSATION, DOMAIN, PI_ROAM
@@ -24,28 +28,36 @@ from .conftest import SERVER_URL
 from .pi_socket import PiPeer, PiTurn
 
 
+def _form_fields(result: SubentryFlowResult) -> dict:
+    assert result.get("type") is FlowResultType.FORM
+    schema = result.get("data_schema")
+    assert schema is not None and isinstance(schema.schema, dict)
+    return schema.schema
+
+
 async def test_service_setup_recovers_and_rejects_duplicate(
     core: HomeAssistant,
 ) -> None:
     """Correct a bad URL, then reject a second entry with the same server."""
     flow = core.config_entries.flow
     result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    assert result["last_step"] is False
+    assert result.get("last_step") is False
     result = await flow.async_configure(result["flow_id"], {"backend": "home_pi"})
-    assert result["last_step"] is True
+    assert result.get("last_step") is True
     result = await flow.async_configure(
         result["flow_id"], {"url": "http://localhost:bad"}
     )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"url": "invalid_url"}
-    assert result["last_step"] is True
+    assert result.get("type") is FlowResultType.FORM
+    assert result.get("errors") == {"url": "invalid_url"}
+    assert result.get("last_step") is True
 
     result = await flow.async_configure(
         result["flow_id"],
         {"url": f" {SERVER_URL}/ ", "assist_bridge_token": " test-token "},
     )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    entry = result["result"]
+    assert result.get("type") is FlowResultType.CREATE_ENTRY
+    entry = result.get("result")
+    assert entry is not None
     assert entry.state is ConfigEntryState.LOADED
     assert entry.data == {"url": SERVER_URL, "assist_bridge_token": "test-token"}
     assert not entry.subentries
@@ -53,8 +65,8 @@ async def test_service_setup_recovers_and_rejects_duplicate(
     duplicate = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     duplicate = await flow.async_configure(duplicate["flow_id"], {"backend": "home_pi"})
     duplicate = await flow.async_configure(duplicate["flow_id"], {"url": SERVER_URL})
-    assert duplicate["type"] is FlowResultType.ABORT
-    assert duplicate["reason"] == "already_configured"
+    assert duplicate.get("type") is FlowResultType.ABORT
+    assert duplicate.get("reason") == "already_configured"
 
 
 async def test_subentry_setup_and_reconfiguration(
@@ -69,12 +81,15 @@ async def test_subentry_setup_and_reconfiguration(
     result = await flow.async_configure(
         result["flow_id"], {"name": " ", "profile_id": "../bad"}
     )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"name": "invalid_name", "profile_id": "invalid_profile"}
+    assert result.get("type") is FlowResultType.FORM
+    assert result.get("errors") == {
+        "name": "invalid_name",
+        "profile_id": "invalid_profile",
+    }
     result = await flow.async_configure(
         result["flow_id"], {"name": "Second task", "profile_id": "another-task"}
     )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result.get("type") is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
     subentry = next(
@@ -101,8 +116,8 @@ async def test_subentry_setup_and_reconfiguration(
     result = await flow.async_configure(
         result["flow_id"], {"name": "Renamed task", "profile_id": "ai-task"}
     )
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "reconfigure_successful"
+    assert result.get("type") is FlowResultType.ABORT
+    assert result.get("reason") == "reconfigure_successful"
     await hass.async_block_till_done()
     assert home_pi.subentries[subentry.subentry_id].data == {"profile_id": "ai-task"}
     assert (
@@ -122,7 +137,7 @@ async def test_conversation_instructions_can_be_edited_and_reset(
     flow = hass.config_entries.subentries
     handler = (home_pi.entry_id, CONVERSATION)
     form = await flow.async_init(handler, context={"source": SOURCE_USER})
-    assert CONF_PROMPT not in form["data_schema"].schema
+    assert CONF_PROMPT not in _form_fields(form)
     flow.async_abort(form["flow_id"])
 
     hass.config_entries.async_update_entry(
@@ -130,7 +145,7 @@ async def test_conversation_instructions_can_be_edited_and_reset(
     )
     await hass.async_block_till_done()
     form = await flow.async_init(handler, context={"source": SOURCE_USER})
-    fields = form["data_schema"].schema
+    fields = _form_fields(form)
     assert isinstance(fields[CONF_PROMPT], TemplateSelector)
     key = next(key for key in fields if key.schema == CONF_PROMPT)
     assert key.description["suggested_value"] == llm.DEFAULT_INSTRUCTIONS_PROMPT
@@ -139,7 +154,7 @@ async def test_conversation_instructions_can_be_edited_and_reset(
     result = await flow.async_configure(
         form["flow_id"], {**settings, CONF_PROMPT: "Say hello to {{ ha_name }}."}
     )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result.get("type") is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     subentry_id = next(
         entry.subentry_id
@@ -152,15 +167,18 @@ async def test_conversation_instructions_can_be_edited_and_reset(
         home_pi.subentries[subentry_id].data[CONF_PROMPT]
         == "Say hello to {{ ha_name }}."
     )
-    context = {"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id}
+    context: SubentryFlowContext = {
+        "source": SOURCE_RECONFIGURE,
+        "subentry_id": subentry_id,
+    }
 
     form = await flow.async_init(handler, context=context)
-    key = next(key for key in form["data_schema"].schema if key.schema == CONF_PROMPT)
+    key = next(key for key in _form_fields(form) if key.schema == CONF_PROMPT)
     assert key.description["suggested_value"] == "Say hello to {{ ha_name }}."
     result = await flow.async_configure(
         form["flow_id"], {**settings, CONF_PROMPT: "You serve {{ ha_name }}."}
     )
-    assert result["reason"] == "reconfigure_successful"
+    assert result.get("reason") == "reconfigure_successful"
     await hass.async_block_till_done()
 
     def assert_prompt(peer: PiPeer, opening: str) -> None:
@@ -181,7 +199,7 @@ async def test_conversation_instructions_can_be_edited_and_reset(
             blocking=True,
             return_response=True,
         )
-        assert reply["response"]["speech"]["plain"]["speech"] == "OK"
+        assert search("response.speech.plain.speech", reply) == "OK"
         return peer
 
     assert_prompt(
@@ -191,7 +209,7 @@ async def test_conversation_instructions_can_be_edited_and_reset(
     hass.config_entries.async_update_entry(home_pi, data={"url": SERVER_URL})
     await hass.async_block_till_done()
     form = await flow.async_init(handler, context=context)
-    assert CONF_PROMPT not in form["data_schema"].schema
+    assert CONF_PROMPT not in _form_fields(form)
     await flow.async_configure(form["flow_id"], settings)
     assert (
         home_pi.subentries[subentry_id].data[CONF_PROMPT] == "You serve {{ ha_name }}."
@@ -206,16 +224,16 @@ async def test_conversation_instructions_can_be_edited_and_reset(
     result = await flow.async_configure(
         form["flow_id"], {**settings, CONF_PROMPT: "  "}
     )
-    assert result["reason"] == "reconfigure_successful"
+    assert result.get("reason") == "reconfigure_successful"
     await hass.async_block_till_done()
     assert CONF_PROMPT not in home_pi.subentries[subentry_id].data
     assert_prompt(await conversation_turn(), llm.DEFAULT_INSTRUCTIONS_PROMPT)
 
 
 async def test_roam_service_pairs_and_runs_a_text_conversation(
-    core, monkeypatch
+    core: HomeAssistant, monkeypatch
 ) -> None:
-    """Use a profile-scoped token to carry HA chat turns without tools."""
+    """Send HA chat turns through a pairing, excluding tool results from history."""
     url = "http://127.0.0.1:18799"
     session = MagicMock()
     redeemed = session.post.return_value.__aenter__.return_value
@@ -235,10 +253,11 @@ async def test_roam_service_pairs_and_runs_a_text_conversation(
     flow = core.config_entries.flow
     result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     result = await flow.async_configure(result["flow_id"], {"backend": PI_ROAM})
-    assert result["step_id"] == "pi_roam"
-    assert result["last_step"] is True
+    assert result.get("step_id") == "pi_roam"
+    assert result.get("last_step") is True
     result = await flow.async_configure(result["flow_id"], {"url": url})
-    entry = result["result"]
+    entry = result.get("result")
+    assert entry is not None
     assert entry.data == {"url": url, "backend": PI_ROAM}
     assert entry.state is ConfigEntryState.LOADED
 
@@ -246,8 +265,8 @@ async def test_roam_service_pairs_and_runs_a_text_conversation(
     result = await subflows.async_init(
         (entry.entry_id, CONVERSATION), context={"source": SOURCE_USER}
     )
-    assert result["step_id"] == "pair_roam"
-    assert result["last_step"] is True
+    assert result.get("step_id") == "pair_roam"
+    assert result.get("last_step") is True
     result = await subflows.async_configure(
         result["flow_id"],
         {
@@ -255,13 +274,13 @@ async def test_roam_service_pairs_and_runs_a_text_conversation(
             "invite": "https://elsewhere.test/_pi-roam/invite/#test.invite",
         },
     )
-    assert result["errors"] == {"invite": "invalid_invite"}
+    assert result.get("errors") == {"invite": "invalid_invite"}
     session.post.assert_not_called()
     result = await subflows.async_configure(
         result["flow_id"],
         {"name": "Kitchen", "invite": f"{url}/_pi-roam/invite/#test.invite"},
     )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result.get("type") is FlowResultType.CREATE_ENTRY
     assert session.post.call_args.args == (url + "/_pi-roam/invite/",)
     assert session.post.call_args.kwargs["json"] == {
         "token": "test.invite",
@@ -316,15 +335,30 @@ async def test_roam_service_pairs_and_runs_a_text_conversation(
         blocking=True,
         return_response=True,
     )
-    assert reply["response"]["speech"]["plain"]["speech"] == "Hello from Roam"
+    assert search("response.speech.plain.speech", reply) == "Hello from Roam"
+    assert reply is not None and isinstance(
+        chat_id := reply.get("conversation_id"), str
+    )
+    with (
+        chat_session.async_get_chat_session(core, chat_id, context=None) as active_chat,
+        conversation.async_get_chat_log(core, active_chat) as chat_log,
+    ):
+        chat_log.content.append(
+            conversation.ToolResultContent(
+                agent_id=entity,
+                tool_call_id="prior-tool-call",
+                tool_name="GetDateTime",
+                result=llm.ToolResult(data={"result": "tool output"}),
+            )
+        )
     second = await core.services.async_call(
         "conversation",
         "process",
-        {**arguments, "text": "Remember?", "conversation_id": reply["conversation_id"]},
+        {**arguments, "text": "Remember?", "conversation_id": chat_id},
         blocking=True,
         return_response=True,
     )
-    assert second["response"]["speech"]["plain"]["speech"] == "I remember"
+    assert search("response.speech.plain.speech", second) == "I remember"
     assert session.ws_connect.call_args.args == (
         url + "/x/home-pi/profiles/local/target/conversation/ws",
     )

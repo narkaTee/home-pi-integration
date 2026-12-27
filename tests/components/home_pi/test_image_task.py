@@ -10,6 +10,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.json import JsonObjectType
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.home_pi.const import AI_TASK_IMAGE
@@ -42,19 +43,19 @@ async def test_generate_image(
         form["flow_id"],
         {"name": "Home Pi AI Task Image", "profile_id": "ai-task-image"},
     )
-    assert created["type"] is FlowResultType.CREATE_ENTRY
+    assert created.get("type") is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert hass.states.get(ENTITY_ID) is not None
 
     image = {"type": "image", "mimeType": "image/png", "data": PNG}
     peer = PiSocket(response(1, {"image": image, "model": "test-image-model"}))
     pi_websocket(peer)
-    request = {
+    request: JsonObjectType = {
         "task_name": "Test picture",
         "entity_id": ENTITY_ID,
         "instructions": "Draw fruit",
     }
-    expected = {
+    expected: JsonObjectType = {
         "id": "1",
         "op": "generate_image",
         "profileId": "ai-task-image",
@@ -78,7 +79,9 @@ async def test_generate_image(
     assert result is not None
     assert result["mime_type"] == "image/png"
     assert result["model"] == "test-image-model"
-    assert result["media_source_id"].startswith("media-source://ai_task/image/")
+    media_source_id = result.get("media_source_id")
+    assert isinstance(media_source_id, str)
+    assert media_source_id.startswith("media-source://ai_task/image/")
     assert result["url"]
     files = await hass.async_add_executor_job(
         lambda: list(tmp_path.glob("ai_task/image/*.png"))

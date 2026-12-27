@@ -147,11 +147,11 @@ class PiRoamConversation(conversation.ConversationEntity):
         history = [
             {"role": item.role, "text": item.content[:8_000]}
             for item in chat_log.content
-            if item.content
-            and (
+            if (
                 item.role == "user"
                 or (item.role == "assistant" and item.agent_id == self.entity_id)
             )
+            and item.content
         ][-25:]
         try:
             tools = AssistTools(

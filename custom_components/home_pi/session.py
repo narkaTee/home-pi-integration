@@ -1,8 +1,11 @@
 """Client for the Home Pi session socket."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Protocol
 
-from aiohttp import ClientWebSocketResponse, WSMsgType
+from aiohttp import WSMessage, WSMsgType
+from homeassistant.components.conversation import AssistantContentDeltaDict
+from homeassistant.util.json import JsonObjectType, JsonValueType
 
 from .session_protocol import (
     AssistToolOffer,
@@ -29,10 +32,18 @@ class InvalidAssistOffer(SessionError):
     """The server rejected the tool definitions for this Assist turn."""
 
 
+class SessionTransport(Protocol):
+    """WebSocket operations required by the session client."""
+
+    async def send_json(self, data: dict[str, object], /) -> None: ...
+
+    async def receive(self) -> WSMessage: ...
+
+
 class SessionSocket:
     """Use a socket for one turn, without replaying commands."""
 
-    def __init__(self, socket: ClientWebSocketResponse, profile_id: str) -> None:
+    def __init__(self, socket: SessionTransport, profile_id: str) -> None:
         self.socket = socket
         self.profile_id = profile_id
         self.request_id = 0
@@ -51,7 +62,7 @@ class SessionSocket:
         if message.type != WSMsgType.TEXT:
             raise SessionError("Connection to Home Pi closed")
         try:
-            frame: object = message.json()
+            frame: JsonValueType = message.json()
         except ValueError as err:
             raise SessionError("Invalid Home Pi response") from err
         if not is_server_frame(frame):
@@ -59,14 +70,14 @@ class SessionSocket:
         return frame
 
     @staticmethod
-    def _result(frame: Response) -> object:
+    def _result(frame: Response) -> JsonValueType:
         if frame["ok"] is False:
             if frame["error"] == "INVALID_INPUT" and (detail := frame.get("detail")):
                 raise InvalidAssistOffer(detail)
             raise SessionError(frame["error"])
         return frame.get("result")
 
-    async def _request(self, command: SessionCommand) -> object:
+    async def _request(self, command: SessionCommand) -> JsonValueType:
         request_id = await self._send(command)
         while True:
             frame = await self._receive()
@@ -82,7 +93,7 @@ class SessionSocket:
             raise SessionError("Invalid Home Pi session")
         return session_id
 
-    async def attach(self, session_id: str) -> list[object]:
+    async def attach(self, session_id: str) -> list[JsonValueType]:
         """Attach to a session and return its saved messages."""
         snapshot = await self._request({"op": "attach", "sessionId": session_id})
         if not isinstance(snapshot, dict) or not isinstance(
@@ -93,7 +104,7 @@ class SessionSocket:
 
     async def generate_image(
         self, text: str, images: list[TurnImage] | None = None
-    ) -> object:
+    ) -> JsonValueType:
         """Request an image without starting a chat turn."""
         command: ImageCommand = {"op": "generate_image", "text": text}
         if images:
@@ -108,9 +119,9 @@ class SessionSocket:
         images: list[TurnImage] | None = None,
         system_prompt: str | None = None,
         assist: AssistToolOffer | None = None,
-        call_tool: Callable[[str, dict[str, object]], Awaitable[AssistToolResult]]
+        call_tool: Callable[[str, JsonObjectType], Awaitable[AssistToolResult]]
         | None = None,
-    ) -> AsyncIterator[dict[str, str]]:
+    ) -> AsyncIterator[AssistantContentDeltaDict]:
         """Yield assistant deltas and handle tool calls for this turn only."""
         command: TurnCommand = {"op": "turn", "sessionId": session_id, "text": text}
         if system_prompt is not None:

@@ -187,11 +187,11 @@ class HomePiAITask(HomePiTaskEntity):
             if message.get("stopReason") != "stop" or not isinstance(blocks, list):
                 break
             text = "".join(
-                block["text"]
+                block_text
                 for block in blocks
                 if isinstance(block, dict)
                 and block.get("type") == "text"
-                and isinstance(block.get("text"), str)
+                and isinstance(block_text := block.get("text"), str)
             ).strip()
             if text:
                 return text
@@ -234,9 +234,9 @@ class HomePiImageTask(HomePiTaskEntity):
                 "Home Pi could not confirm the image result."
             ) from err
 
-        image = result.get("image") if isinstance(result, dict) else None
         if (
-            not isinstance(image, dict)
+            not isinstance(result, dict)
+            or not isinstance(image := result.get("image"), dict)
             or not isinstance(mime_type := image.get("mimeType"), str)
             or mime_type not in _IMAGE_MIME_TYPES
             or not isinstance(data := image.get("data"), str)

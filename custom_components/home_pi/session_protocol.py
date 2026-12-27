@@ -2,6 +2,7 @@
 
 from typing import Literal, NotRequired, TypedDict, TypeGuard
 
+from homeassistant.util.json import JsonObjectType, JsonValueType
 from jsonschema import Draft7Validator
 
 from .session_schema import SESSION_SCHEMA
@@ -24,7 +25,7 @@ class AssistToolOffer(TypedDict):
 
 
 class AssistToolResult(TypedDict):
-    data: dict[str, object]
+    data: JsonObjectType
     error: bool
 
 
@@ -69,7 +70,7 @@ class SuccessResponse(TypedDict):
     kind: Literal["response"]
     id: str
     ok: Literal[True]
-    result: NotRequired[object]
+    result: NotRequired[JsonValueType]
 
 
 class ErrorResponse(TypedDict):
@@ -88,7 +89,7 @@ class EventFrame(TypedDict):
     type: str
     profileId: str
     sessionId: NotRequired[str]
-    event: NotRequired[object]
+    event: NotRequired[JsonValueType]
 
 
 class ToolCallFrame(TypedDict):
@@ -98,7 +99,7 @@ class ToolCallFrame(TypedDict):
     turnId: str
     callId: str
     name: str
-    arguments: dict[str, object]
+    arguments: JsonObjectType
 
 
 type ServerFrame = Response | EventFrame | ToolCallFrame
@@ -144,24 +145,24 @@ _ID = _validator("SessionId")
 
 def is_session_command(value: object) -> bool:
     """Validate a complete wire command, including its request and profile IDs."""
-    return _COMMAND.is_valid(value)
+    return isinstance(value, dict) and _COMMAND.is_valid(value)
 
 
-def is_server_frame(value: object) -> TypeGuard[ServerFrame]:
+def is_server_frame(value: JsonValueType) -> TypeGuard[ServerFrame]:
     """Validate an incoming session socket frame."""
     return _FRAME.is_valid(value)
 
 
-def is_turn_outcome(value: object) -> TypeGuard[TurnOutcome]:
+def is_turn_outcome(value: JsonValueType) -> TypeGuard[TurnOutcome]:
     """Validate a completion event payload."""
     return _OUTCOME.is_valid(value)
 
 
-def is_pi_event(value: object) -> TypeGuard[PiEvent]:
+def is_pi_event(value: JsonValueType) -> TypeGuard[PiEvent]:
     """Validate a Pi event and the stream payloads the client consumes."""
     return _PI_EVENT.is_valid(value)
 
 
 def is_session_id(value: object) -> TypeGuard[str]:
     """Validate a profile or session identifier."""
-    return _ID.is_valid(value)
+    return isinstance(value, str) and _ID.is_valid(value)
