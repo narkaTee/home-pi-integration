@@ -6,7 +6,7 @@ Home Pi also provides AI Task entities for generating text, structured data, and
 
 ## Prerequisites
 
-You need Home Assistant and one of the backends below. Make sure Home Assistant can reach the backend URL. Opening it in your browser does not guarantee that Home Assistant can reach it.
+You need Home Assistant 2026.12.3 or later and one of the backends below. Make sure Home Assistant can reach the backend URL. Opening it in your browser does not guarantee that Home Assistant can reach it.
 
 ### Home Pi
 
@@ -25,6 +25,14 @@ Pi Roam currently supports conversation agents only. Use either:
 Remote Pi Roam connections require HTTPS.
 
 For either backend, make sure the profile you plan to use has a model configured for the feature you want.
+
+<!-- ha-marketplace:exclude-start -->
+## Installation
+
+In Home Assistant, go to **Settings → Marketplace** and add [this repository](https://github.com/narkaTee/home-pi-integration) using **Add from link**. Adding a custom repository requires an administrator account and a GitHub connection in the Marketplace. Open the **Home Pi** listing and select **Install**.
+
+[![Open Home Pi in your Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=narkaTee&repository=home-pi-integration&category=integration)
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
