@@ -68,8 +68,8 @@ Use the **Generate image** action to create images from a prompt. Your Home Pi p
 
 For the Home Pi app:
 
-1. Set a random **Assist bridge token** in the app’s configuration, then restart the app.
-2. Enter the same token when adding the Home Pi service. Leave it blank during initial setup if you don’t want Pi to control devices. When reconfiguring, leave it blank to keep the saved token, enter a new one to replace it, or turn on **Remove saved bridge token** to disable device control.
+1. Open the Home Pi web UI and go to **Settings → Server → Tool Bridge**. Select **Copy token**. The app generates and saves this token automatically.
+2. Paste the token into the **Assist bridge token** field when adding or reconfiguring the Home Pi service. Leave it blank during initial setup if you want text conversations without device control.
 3. Select your Home Pi conversation agent in Assist and expose the devices you want it to control.
 
 Keep the app port private. To test that Pi handles the command, turn off **Prefer handling commands locally** in your Assist pipeline and try a command with an exposed test light.
