@@ -150,7 +150,7 @@ class HomePiConversation(conversation.ConversationEntity):
                     chat.async_on_cleanup(
                         lambda: self._sessions.pop(conversation_id, None)
                     )
-            await session.request("attach", sessionId=session_id)
+            await session.attach(session_id)
             async for _ in chat_log.async_add_delta_content_stream(
                 self.entity_id,
                 session.turn(

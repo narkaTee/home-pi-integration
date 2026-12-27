@@ -17,7 +17,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util.json import json_loads
 
 from .const import AI_TASK_DATA, AI_TASK_IMAGE
-from .session import SessionError, SessionSocket, TurnImage
+from .session import SessionError, SessionSocket
+from .session_protocol import TurnImage
 
 PARALLEL_UPDATES = 0
 
@@ -174,15 +175,11 @@ class HomePiAITask(HomePiTaskEntity):
         ) as ws:
             session = SessionSocket(ws, self._profile_id)
             session_id = await session.create_session()
-            await session.request("attach", sessionId=session_id)
+            await session.attach(session_id)
             async for _ in session.turn(session_id, prompt, images=images):
                 pass
             # The stream can include assistant text from before a tool call.
-            snapshot = await session.request("attach", sessionId=session_id)
-
-        messages = snapshot.get("messages") if isinstance(snapshot, dict) else None
-        if not isinstance(messages, list):
-            raise SessionError("Invalid Home Pi session transcript")
+            messages = await session.attach(session_id)
         for message in reversed(messages):
             if not isinstance(message, dict) or message.get("role") != "assistant":
                 continue
@@ -216,15 +213,12 @@ class HomePiImageTask(HomePiTaskEntity):
         try:
             async with asyncio.timeout(150):
                 images = await self._async_read_images(task.attachments)
-                fields: dict[str, Any] = {"text": task.instructions}
-                if images:
-                    fields["images"] = images
                 async with self._client.ws_connect(
                     f"{self._url}/api/sessions/ws",
                     max_msg_size=_MAX_SOCKET_MESSAGE_BYTES,
                 ) as ws:
                     session = SessionSocket(ws, self._profile_id)
-                    result = await session.request("generate_image", **fields)
+                    result = await session.generate_image(task.instructions, images)
         except SessionError as err:
             messages = {
                 "NOT_FOUND": "The configured Home Pi profile was not found.",

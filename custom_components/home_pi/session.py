@@ -1,16 +1,24 @@
 """Client for the Home Pi session socket."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any, TypedDict
 
 from aiohttp import ClientWebSocketResponse, WSMsgType
 
-
-class TurnImage(TypedDict):
-    """Base64 image in a Home Pi turn command."""
-
-    mimeType: str
-    data: str
+from .session_protocol import (
+    AssistToolOffer,
+    AssistToolResult,
+    ImageCommand,
+    Response,
+    ServerFrame,
+    SessionCommand,
+    TurnCommand,
+    TurnImage,
+    is_pi_event,
+    is_server_frame,
+    is_session_command,
+    is_session_id,
+    is_turn_outcome,
+)
 
 
 class SessionError(Exception):
@@ -22,55 +30,75 @@ class InvalidAssistOffer(SessionError):
 
 
 class SessionSocket:
-    """Use a socket for one Assist turn, without replaying commands."""
+    """Use a socket for one turn, without replaying commands."""
 
     def __init__(self, socket: ClientWebSocketResponse, profile_id: str) -> None:
         self.socket = socket
         self.profile_id = profile_id
         self.request_id = 0
 
-    async def _send(self, op: str, **fields: Any) -> str:
+    async def _send(self, command: SessionCommand) -> str:
         self.request_id += 1
         request_id = str(self.request_id)
-        await self.socket.send_json(
-            {"id": request_id, "op": op, "profileId": self.profile_id, **fields}
-        )
+        frame = {"id": request_id, "profileId": self.profile_id, **command}
+        if not is_session_command(frame):
+            raise SessionError("Invalid Home Pi command")
+        await self.socket.send_json(frame)
         return request_id
 
-    async def _receive(self) -> dict:
+    async def _receive(self) -> ServerFrame:
         message = await self.socket.receive()
         if message.type != WSMsgType.TEXT:
             raise SessionError("Connection to Home Pi closed")
-        frame = message.json()
-        if not isinstance(frame, dict):
+        try:
+            frame: object = message.json()
+        except ValueError as err:
+            raise SessionError("Invalid Home Pi response") from err
+        if not is_server_frame(frame):
             raise SessionError("Invalid Home Pi response")
         return frame
 
     @staticmethod
-    def _result(frame: dict) -> Any:
-        if frame.get("ok") is not True:
-            error = frame.get("error")
-            detail = frame.get("detail")
-            if error == "INVALID_INPUT" and isinstance(detail, str) and detail:
+    def _result(frame: Response) -> object:
+        if frame["ok"] is False:
+            if frame["error"] == "INVALID_INPUT" and (detail := frame.get("detail")):
                 raise InvalidAssistOffer(detail)
-            raise SessionError(error or "Session command failed")
+            raise SessionError(frame["error"])
         return frame.get("result")
 
-    async def request(self, op: str, **fields: Any) -> Any:
-        request_id = await self._send(op, **fields)
+    async def _request(self, command: SessionCommand) -> object:
+        request_id = await self._send(command)
         while True:
             frame = await self._receive()
-            if frame.get("kind") == "response" and frame.get("id") == request_id:
+            if frame["kind"] == "response" and frame["id"] == request_id:
                 return self._result(frame)
 
     async def create_session(self) -> str:
         """Create a Pi session and return its ID."""
-        created = await self.request("create")
-        if not isinstance(created, dict) or not isinstance(
-            session_id := created.get("sessionId"), str
+        created = await self._request({"op": "create"})
+        if not isinstance(created, dict) or not is_session_id(
+            session_id := created.get("sessionId")
         ):
             raise SessionError("Invalid Home Pi session")
         return session_id
+
+    async def attach(self, session_id: str) -> list[object]:
+        """Attach to a session and return its saved messages."""
+        snapshot = await self._request({"op": "attach", "sessionId": session_id})
+        if not isinstance(snapshot, dict) or not isinstance(
+            messages := snapshot.get("messages"), list
+        ):
+            raise SessionError("Invalid Home Pi session transcript")
+        return messages
+
+    async def generate_image(
+        self, text: str, images: list[TurnImage] | None = None
+    ) -> object:
+        """Request an image without starting a chat turn."""
+        command: ImageCommand = {"op": "generate_image", "text": text}
+        if images:
+            command["images"] = images
+        return await self._request(command)
 
     async def turn(
         self,
@@ -79,18 +107,19 @@ class SessionSocket:
         *,
         images: list[TurnImage] | None = None,
         system_prompt: str | None = None,
-        assist: dict | None = None,
-        call_tool: Callable[[str, dict], Awaitable[dict]] | None = None,
-    ) -> AsyncIterator[dict]:
+        assist: AssistToolOffer | None = None,
+        call_tool: Callable[[str, dict[str, object]], Awaitable[AssistToolResult]]
+        | None = None,
+    ) -> AsyncIterator[dict[str, str]]:
         """Yield assistant deltas and handle tool calls for this turn only."""
-        fields: dict[str, Any] = {}
+        command: TurnCommand = {"op": "turn", "sessionId": session_id, "text": text}
         if system_prompt is not None:
-            fields["systemPrompt"] = system_prompt
+            command["systemPrompt"] = system_prompt
         if assist is not None:
-            fields["assist"] = assist
+            command["assist"] = assist
         if images:
-            fields["images"] = images
-        request_id = await self._send("turn", sessionId=session_id, text=text, **fields)
+            command["images"] = images
+        request_id = await self._send(command)
         seen_calls: set[str] = set()
         names = (
             {tool["name"] for tool in assist["tools"]} if assist is not None else set()
@@ -102,66 +131,76 @@ class SessionSocket:
         had_text = False
         while not accepted or outcome is None:
             frame = await self._receive()
-            if frame.get("kind") == "response" and frame.get("id") == request_id:
-                self._result(frame)
-                accepted = True
+            if frame["kind"] == "response":
+                if frame["id"] == request_id:
+                    self._result(frame)
+                    accepted = True
                 continue
-            if frame.get("kind") == "tool_call":
-                call_id = frame.get("callId")
-                name = frame.get("name")
-                args = frame.get("arguments")
+            if frame["kind"] == "tool_call":
+                call_id = frame["callId"]
+                name = frame["name"]
                 if (
                     call_tool is None
-                    or frame.get("turnId") != request_id
-                    or frame.get("profileId") != self.profile_id
-                    or frame.get("sessionId") != session_id
-                    or not isinstance(call_id, str)
+                    or frame["turnId"] != request_id
+                    or frame["profileId"] != self.profile_id
+                    or frame["sessionId"] != session_id
                     or call_id in seen_calls
-                    or not isinstance(name, str)
                     or name not in names
-                    or not isinstance(args, dict)
                 ):
                     raise SessionError("Unexpected Home Assistant tool call")
                 seen_calls.add(call_id)
-                result = await call_tool(name, args)
+                result = await call_tool(name, frame["arguments"])
                 await self._send(
-                    "tool_result",
-                    sessionId=session_id,
-                    turnId=request_id,
-                    callId=call_id,
-                    result=result,
+                    {
+                        "op": "tool_result",
+                        "sessionId": session_id,
+                        "turnId": request_id,
+                        "callId": call_id,
+                        "result": result,
+                    }
                 )
                 continue
             if (
-                frame.get("kind") != "event"
-                or frame.get("profileId") != self.profile_id
+                frame["profileId"] != self.profile_id
                 or frame.get("sessionId") != session_id
             ):
                 continue
-            event = frame.get("event") or {}
-            if frame.get("type") == "turn_finished":
+            event = frame.get("event")
+            if frame["type"] == "turn_finished":
+                if not is_turn_outcome(event):
+                    raise SessionError("Invalid Home Pi turn outcome")
                 outcome = event
-            elif frame.get("type") == "session_event":
-                if event.get("type") == "message_update":
-                    delta = event.get("assistantMessageEvent") or {}
-                    if delta.get("type") == "text_delta" and delta.get("delta"):
+            elif frame["type"] == "session_event":
+                if not is_pi_event(event):
+                    raise SessionError("Invalid Home Pi session event")
+                if event["type"] == "message_update":
+                    delta = event.get("assistantMessageEvent")
+                    if (
+                        delta
+                        and delta["type"] == "text_delta"
+                        and (text_delta := delta.get("delta"))
+                    ):
                         streamed_text = True
                         had_text = True
-                        yield {"content": delta["delta"]}
-                elif event.get("type") == "message_end":
-                    message = event.get("message") or {}
-                    if message.get("role") != "assistant":
+                        yield {"content": text_delta}
+                elif event["type"] == "message_end":
+                    message = event.get("message")
+                    if not message or message["role"] != "assistant":
                         continue
-                    if not streamed_text and message.get("stopReason") not in (
-                        "error",
-                        "aborted",
+                    content = message.get("content")
+                    if (
+                        not streamed_text
+                        and message.get("stopReason") not in ("error", "aborted")
+                        and isinstance(content, list)
                     ):
-                        for block in message.get("content") or []:
-                            if block.get("type") == "text" and block.get("text"):
+                        for block in content:
+                            if block["type"] == "text" and (
+                                block_text := block.get("text")
+                            ):
                                 had_text = True
-                                yield {"content": block["text"]}
+                                yield {"content": block_text}
                     streamed_text = False
-        if outcome.get("status") != "completed":
+        if outcome["status"] != "completed":
             raise SessionError("Pi stopped before completing the response")
         if not had_text:
             yield {"content": ""}

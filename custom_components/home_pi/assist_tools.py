@@ -7,6 +7,8 @@ import probatio
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 
+from .session_protocol import AssistToolOffer, AssistToolResult
+
 _LOGGER = logging.getLogger(__name__)
 _TOOL_PREFIX = "ha__"
 ASSIST_TOOL_PREFIX_HINT = f"Home Assistant tools have the {_TOOL_PREFIX} prefix."
@@ -19,7 +21,7 @@ class AssistTools:
         self.api = api
         self.tools = {f"{_TOOL_PREFIX}{tool.name}": tool for tool in api.tools}
 
-    def offer(self) -> dict:
+    def offer(self) -> AssistToolOffer:
         return {
             # Keep the existing prompt for clients that use the legacy tool offer.
             "prompt": (
@@ -41,7 +43,7 @@ class AssistTools:
             ],
         }
 
-    async def call(self, name: str, arguments: dict) -> dict:
+    async def call(self, name: str, arguments: dict[str, object]) -> AssistToolResult:
         try:
             async with asyncio.timeout(15):
                 result = await self.api.async_call_tool(
