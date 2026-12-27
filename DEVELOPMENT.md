@@ -6,6 +6,10 @@ Develop the integration through the [Home Pi repository](https://github.com/nark
 
 Edit the source schemas and JSON fixtures in the [Home Pi protocol package](https://github.com/narkaTee/home-pi/tree/main/packages/protocol). With the integration submodule initialized, run `npm run generate -w @home-pi/protocol` from the Home Pi repository root. Do not edit the generated copies here directly.
 
+## Brand artwork
+
+The source SVG lives in [Home Pi's assets folder](https://github.com/narkaTee/home-pi/tree/main/assets). Run `./scripts/generate-brand-assets` from the Home Pi repository root to regenerate this integration's `brand/` PNGs. Do not edit the PNGs directly.
+
 ## Tests and checks
 
 Coding agents should follow the [Home Pi development guide](https://github.com/narkaTee/home-pi/blob/main/DEVELOPMENT.md).
