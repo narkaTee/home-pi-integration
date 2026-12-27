@@ -1,7 +1,7 @@
 """Shared Home Assistant and Pi fixtures."""
 
 from collections.abc import Callable
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from aiohttp import ClientSession
@@ -14,6 +14,24 @@ from custom_components.home_pi.const import AI_TASK_DATA, CONVERSATION, DOMAIN
 from .pi_socket import PiPeer
 
 SERVER_URL = "http://home-pi.test:8099"
+
+
+@pytest.fixture(autouse=True)
+def bridge_health_http(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Keep background bridge health probes local to the test."""
+    session = MagicMock()
+    session.get.return_value.__aenter__.return_value = Mock(
+        status=204,
+        headers={
+            "X-Home-Pi-Session-Protocol": "1",
+            "X-Home-Pi-Assist-Bridge": "verified",
+        },
+    )
+    monkeypatch.setattr(
+        "custom_components.home_pi.bridge_health.async_get_clientsession",
+        lambda _hass: session,
+    )
+    return session
 
 
 @pytest.fixture

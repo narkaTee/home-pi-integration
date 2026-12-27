@@ -51,6 +51,12 @@
       "roam_profiles_paired": "Remove the paired profiles before changing the Pi Roam address."
     }
   },
+  "issues": {
+    "bridge_token_rejected": {
+      "title": "Tool Bridge token rejected for {service}",
+      "description": "Open the Home Pi web UI and select **Settings → Server → Tool Bridge → Copy token**. Then reconfigure **{service}** in **Settings → Devices & services** and replace the saved **Assist bridge token**. To use text conversations without device control, select **Remove saved bridge token** instead."
+    }
+  },
   "config_subentries": {
     "conversation": {
       "entry_type": "Conversation agent",

@@ -72,6 +72,8 @@ For the Home Pi app:
 2. Paste the token into the **Assist bridge token** field when adding or reconfiguring the Home Pi service. Leave it blank during initial setup if you want text conversations without device control.
 3. Select your Home Pi conversation agent in Assist and expose the devices you want it to control.
 
+If you rotate the token, copy the new token and reconfigure the Home Pi service. Home Assistant shows a Repair when Home Pi rejects the saved token. You can also select **Remove saved bridge token** in the reconfiguration form to disable device control.
+
 Keep the app port private. To test that Pi handles the command, turn off **Prefer handling commands locally** in your Assist pipeline and try a command with an exposed test light.
 
 ## Pi Roam pairing preview

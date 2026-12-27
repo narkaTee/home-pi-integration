@@ -8,7 +8,11 @@ _TIMEOUT = ClientTimeout(total=5)
 
 
 class ConnectionCheckError(Exception):
-    """Report a setup error without including credentials."""
+    """Report a connection error without including credentials."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 async def validate_connection(

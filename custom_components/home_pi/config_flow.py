@@ -21,6 +21,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
+from .bridge_health import async_clear_bridge_issue
 from .connection import ConnectionCheckError, validate_connection
 from .const import AI_TASK_DATA, AI_TASK_IMAGE, CONVERSATION, DOMAIN, PI_ROAM
 from .roam import DEFAULT_URL as DEFAULT_ROAM_URL
@@ -152,7 +153,7 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         async_get_clientsession(self.hass), url, token
                     )
                 except ConnectionCheckError as err:
-                    error = str(err)
+                    error = err.code
                     field = (
                         "assist_bridge_token"
                         if error == "invalid_bridge_token"
@@ -165,6 +166,7 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     data = {"url": url, "assist_bridge_token": token}
                     title = f"Home Pi ({urlsplit(url).netloc})"
                     if entry is not None:
+                        async_clear_bridge_issue(self.hass, entry)
                         return self.async_update_and_abort(
                             entry, title=title, data=data
                         )

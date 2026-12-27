@@ -5,7 +5,7 @@ from typing import Literal
 
 import aiohttp
 from homeassistant.components import conversation
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import CONF_PROMPT, MATCH_ALL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -14,6 +14,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .assist_tools import ASSIST_TOOL_PREFIX_HINT, AssistTools
+from .bridge_health import HomePiConfigEntry
 from .const import CONVERSATION, PI_ROAM
 from .roam_conversation import PiRoamConversation
 from .session import InvalidAssistOffer, SessionError, SessionSocket
@@ -21,7 +22,7 @@ from .session import InvalidAssistOffer, SessionError, SessionSocket
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: HomePiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     agent_type = (
@@ -43,7 +44,7 @@ class HomePiConversation(conversation.ConversationEntity):
     _attr_supports_streaming = True
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry
+        self, hass: HomeAssistant, entry: HomePiConfigEntry, subentry: ConfigSubentry
     ) -> None:
         self._attr_unique_id = subentry.subentry_id
         self._profile_id = subentry.data["profile_id"]
@@ -51,6 +52,7 @@ class HomePiConversation(conversation.ConversationEntity):
         self._attr_name = subentry.title
         self._url = entry.data.get("url")
         self._bridge_token = entry.data.get("assist_bridge_token")
+        self._bridge_health = entry.runtime_data
         if self._bridge_token:
             self._attr_supported_features = (
                 conversation.ConversationEntityFeature.CONTROL
@@ -104,6 +106,8 @@ class HomePiConversation(conversation.ConversationEntity):
                     user_input, chat_log, "Pi is already processing a turn."
                 )
             if str(err) == "FORBIDDEN" and self._bridge_token:
+                if self._bridge_health is not None:
+                    self._bridge_health.async_request_check()
                 return self._error(
                     user_input,
                     chat_log,
