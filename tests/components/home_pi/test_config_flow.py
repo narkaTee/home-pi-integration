@@ -2,9 +2,10 @@
 
 import json
 from collections.abc import Callable
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import ANY, AsyncMock, MagicMock, Mock, call
 
-from aiohttp import WSMessage, WSMsgType
+import pytest
+from aiohttp import ClientConnectionError, WSMessage, WSMsgType
 from homeassistant.components import conversation
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
@@ -18,10 +19,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import chat_session, llm
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.selector import TemplateSelector
+from homeassistant.helpers.selector import BooleanSelector, TemplateSelector
 from jmespath import search
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.home_pi.connection import CONNECTION_PATH
 from custom_components.home_pi.const import AI_TASK_DATA, CONVERSATION, DOMAIN, PI_ROAM
 
 from .conftest import SERVER_URL
@@ -35,8 +37,38 @@ def _form_fields(result: SubentryFlowResult) -> dict:
     return schema.schema
 
 
+@pytest.fixture
+def home_pi_http(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Mock only the HTTP client used by the setup flow."""
+    session = MagicMock()
+    monkeypatch.setattr(
+        "custom_components.home_pi.config_flow.async_get_clientsession",
+        lambda _hass: session,
+    )
+    return session
+
+
+def _probe(
+    status: int = 204,
+    protocol: str | None = "1",
+    verified: bool = False,
+    **headers: str,
+) -> Mock:
+    if protocol is not None:
+        headers["X-Home-Pi-Session-Protocol"] = protocol
+    if verified:
+        headers["X-Home-Pi-Assist-Bridge"] = "verified"
+    return Mock(status=status, headers=headers)
+
+
+def _get_probe(url, token=None):
+    kwargs = {"headers": {"Authorization": f"Bearer {token}"}} if token else {}
+    return call(url + CONNECTION_PATH, timeout=ANY, allow_redirects=False, **kwargs)
+
+
 async def test_service_setup_recovers_and_rejects_duplicate(
     core: HomeAssistant,
+    home_pi_http: MagicMock,
 ) -> None:
     """Correct a bad URL, then reject a second entry with the same server."""
     flow = core.config_entries.flow
@@ -50,6 +82,11 @@ async def test_service_setup_recovers_and_rejects_duplicate(
     assert result.get("type") is FlowResultType.FORM
     assert result.get("errors") == {"url": "invalid_url"}
     assert result.get("last_step") is True
+    home_pi_http.get.assert_not_called()
+    home_pi_http.get.return_value.__aenter__.side_effect = [
+        _probe(),
+        _probe(verified=True),
+    ]
 
     result = await flow.async_configure(
         result["flow_id"],
@@ -67,6 +104,156 @@ async def test_service_setup_recovers_and_rejects_duplicate(
     duplicate = await flow.async_configure(duplicate["flow_id"], {"url": SERVER_URL})
     assert duplicate.get("type") is FlowResultType.ABORT
     assert duplicate.get("reason") == "already_configured"
+    assert home_pi_http.get.call_args_list == [
+        _get_probe(SERVER_URL),
+        _get_probe(SERVER_URL, "test-token"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("responses", "errors"),
+    [
+        ([ClientConnectionError()], {"base": "cannot_connect"}),
+        ([TimeoutError()], {"base": "cannot_connect"}),
+        ([_probe(503, None)], {"base": "cannot_connect"}),
+        ([_probe(200, None)], {"base": "wrong_service"}),
+        ([_probe(204, "2")], {"base": "wrong_service"}),
+        (
+            [_probe(302, None, Location="https://elsewhere.test/")],
+            {"base": "wrong_service"},
+        ),
+        (
+            [_probe(), _probe(302, "1", Location="https://elsewhere.test/")],
+            {"base": "wrong_service"},
+        ),
+        ([_probe(), _probe(403)], {"assist_bridge_token": "invalid_bridge_token"}),
+        ([_probe(), _probe()], {"assist_bridge_token": "invalid_bridge_token"}),
+    ],
+)
+async def test_service_setup_rejects_failed_probe(
+    core: HomeAssistant, home_pi_http: MagicMock, responses, errors
+) -> None:
+    """Reject connection errors and only send the token to an identified backend."""
+    home_pi_http.get.return_value.__aenter__.side_effect = responses
+    flow = core.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await flow.async_configure(result["flow_id"], {"backend": "home_pi"})
+    result = await flow.async_configure(
+        result["flow_id"], {"url": SERVER_URL, "assist_bridge_token": "not-echoed"}
+    )
+    assert result.get("type") is FlowResultType.FORM
+    assert result.get("errors") == errors
+    assert result.get("last_step") is True
+    assert not core.config_entries.async_entries(DOMAIN)
+    fields = result.get("data_schema")
+    assert fields is not None
+    assert "not-echoed" not in repr(fields)
+    assert (
+        home_pi_http.get.call_args_list
+        == [
+            _get_probe(SERVER_URL),
+            _get_probe(SERVER_URL, "not-echoed"),
+        ][: len(responses)]
+    )
+
+
+async def test_service_setup_without_bridge_token(
+    core: HomeAssistant, home_pi_http: MagicMock
+) -> None:
+    """Allow text-only conversation without a token on a compatible backend."""
+    home_pi_http.get.return_value.__aenter__.return_value = _probe()
+    flow = core.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await flow.async_configure(result["flow_id"], {"backend": "home_pi"})
+    result = await flow.async_configure(result["flow_id"], {"url": SERVER_URL})
+    assert result.get("data") == {"url": SERVER_URL, "assist_bridge_token": ""}
+    assert home_pi_http.get.call_args_list == [_get_probe(SERVER_URL)]
+
+
+@pytest.mark.parametrize(
+    ("changes", "token"),
+    [
+        ({}, "saved-token"),
+        ({"assist_bridge_token": "  "}, "saved-token"),
+        ({"assist_bridge_token": " replacement-token "}, "replacement-token"),
+        ({"remove_bridge_token": True}, ""),
+    ],
+)
+async def test_service_reconfigure_token(
+    hass: HomeAssistant,
+    home_pi: MockConfigEntry,
+    home_pi_http: MagicMock,
+    changes,
+    token,
+) -> None:
+    """Keep, replace, or remove the saved token and preserve subentries."""
+    hass.config_entries.async_update_entry(
+        home_pi, data={**home_pi.data, "assist_bridge_token": "saved-token"}
+    )
+    await hass.async_block_till_done()
+    subentries = dict(home_pi.subentries)
+    home_pi_http.get.return_value.__aenter__.side_effect = [
+        _probe(),
+        *([_probe(verified=True)] if token else []),
+    ]
+    flow = hass.config_entries.flow
+    result = await flow.async_init(
+        DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": home_pi.entry_id}
+    )
+    schema = result.get("data_schema")
+    assert schema is not None and isinstance(schema.schema, dict)
+    assert isinstance(schema.schema["remove_bridge_token"], BooleanSelector)
+    assert "saved-token" not in repr(schema)
+
+    url = "https://new-home-pi.test"
+    result = await flow.async_configure(result["flow_id"], {"url": url, **changes})
+    assert result.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert home_pi.data == {"url": url, "assist_bridge_token": token}
+    assert home_pi.title == "Home Pi (new-home-pi.test)"
+    assert home_pi.state is ConfigEntryState.LOADED
+    assert home_pi.subentries == subentries
+    assert home_pi_http.get.call_args_list == [
+        _get_probe(url),
+        *([_get_probe(url, token)] if token else []),
+    ]
+
+
+async def test_failed_service_reconfiguration_does_not_save(
+    hass: HomeAssistant, home_pi: MockConfigEntry, home_pi_http: MagicMock
+) -> None:
+    """Do not clear or replace existing settings after a failed check."""
+    original = {**home_pi.data, "assist_bridge_token": "saved-token"}
+    title = home_pi.title
+    hass.config_entries.async_update_entry(home_pi, data=original)
+    await hass.async_block_till_done()
+    flow = hass.config_entries.flow
+    result = await flow.async_init(
+        DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": home_pi.entry_id}
+    )
+    url = "https://new-home-pi.test"
+    result = await flow.async_configure(
+        result["flow_id"],
+        {
+            "url": url,
+            "remove_bridge_token": True,
+            "assist_bridge_token": "replacement-token",
+        },
+    )
+    assert result.get("errors") == {"assist_bridge_token": "conflicting_bridge_token"}
+    home_pi_http.get.assert_not_called()
+
+    home_pi_http.get.return_value.__aenter__.side_effect = [_probe(), _probe(403)]
+    result = await flow.async_configure(
+        result["flow_id"], {"url": url, "remove_bridge_token": False}
+    )
+    assert result.get("errors") == {"assist_bridge_token": "invalid_bridge_token"}
+    assert home_pi_http.get.call_args_list == [
+        _get_probe(url),
+        _get_probe(url, "saved-token"),
+    ]
+    assert home_pi.data == original
+    assert home_pi.title == title
 
 
 async def test_subentry_setup_and_reconfiguration(

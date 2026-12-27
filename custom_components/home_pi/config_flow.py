@@ -10,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import llm
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     Selector,
     SelectSelector,
     SelectSelectorConfig,
@@ -20,6 +21,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
+from .connection import ConnectionCheckError, validate_connection
 from .const import AI_TASK_DATA, AI_TASK_IMAGE, CONVERSATION, DOMAIN, PI_ROAM
 from .roam import DEFAULT_URL as DEFAULT_ROAM_URL
 from .roam import PairingError, pair_profile, valid_roam_url
@@ -84,7 +86,7 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_home_pi(self, user_input=None):
-        return self._configure("home_pi", user_input)
+        return await self._async_configure_home_pi("home_pi", user_input)
 
     async def async_step_pi_roam(self, user_input=None):
         return self._configure_roam("pi_roam", user_input)
@@ -95,7 +97,7 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if entry.subentries:
                 return self.async_abort(reason="roam_profiles_paired")
             return self._configure_roam("reconfigure_roam", user_input, entry)
-        return self._configure("reconfigure", user_input, entry)
+        return await self._async_configure_home_pi("reconfigure", user_input, entry)
 
     async def async_step_reconfigure_roam(self, user_input=None):
         return await self.async_step_reconfigure(user_input)
@@ -121,41 +123,64 @@ class HomePiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=probatio.Schema({probatio.Required("url", default=url): str}),
         )
 
-    def _configure(self, step_id, user_input, entry=None):
+    async def _async_configure_home_pi(self, step_id, user_input, entry=None):
         errors = {}
-        values = user_input if user_input is not None else (entry.data if entry else {})
+        url = entry.data["url"] if entry is not None else DEFAULT_URL
+        remove_token = False
         if user_input is not None:
             url = user_input["url"].strip().rstrip("/")
-            if _valid_url(url):
-                data = {
-                    "url": url,
-                    "assist_bridge_token": user_input.get(
-                        "assist_bridge_token", ""
-                    ).strip(),
-                }
-                title = f"Home Pi ({urlsplit(url).netloc})"
-                if entry is not None:
-                    if url != entry.data["url"]:
+            new_token = user_input.get("assist_bridge_token", "").strip()
+            remove_token = entry is not None and user_input.get(
+                "remove_bridge_token", False
+            )
+            if not _valid_url(url):
+                errors["url"] = "invalid_url"
+            elif remove_token and new_token:
+                errors["assist_bridge_token"] = "conflicting_bridge_token"
+            else:
+                check_duplicate = entry is None or url != entry.data["url"]
+                if check_duplicate:
+                    self._async_abort_entries_match({"url": url})
+                saved_token = entry.data.get("assist_bridge_token", "") if entry else ""
+                token = "" if remove_token else new_token or saved_token
+                try:
+                    await validate_connection(
+                        async_get_clientsession(self.hass), url, token
+                    )
+                except ConnectionCheckError as err:
+                    error = str(err)
+                    field = (
+                        "assist_bridge_token"
+                        if error == "invalid_bridge_token"
+                        else "base"
+                    )
+                    errors[field] = error
+                else:
+                    if check_duplicate:
                         self._async_abort_entries_match({"url": url})
-                    return self.async_update_and_abort(entry, title=title, data=data)
-                self._async_abort_entries_match({"url": url})
-                return self.async_create_entry(title=title, data=data)
-            errors["url"] = "invalid_url"
+                    data = {"url": url, "assist_bridge_token": token}
+                    title = f"Home Pi ({urlsplit(url).netloc})"
+                    if entry is not None:
+                        return self.async_update_and_abort(
+                            entry, title=title, data=data
+                        )
+                    return self.async_create_entry(title=title, data=data)
 
+        fields: dict[probatio.Required | probatio.Optional, type[str] | Selector] = {
+            probatio.Required("url", default=url): str,
+            probatio.Optional("assist_bridge_token"): TextSelector(
+                TextSelectorConfig(type=TextSelectorType.PASSWORD)
+            ),
+        }
+        if entry is not None:
+            fields[probatio.Optional("remove_bridge_token", default=remove_token)] = (
+                BooleanSelector()
+            )
         return self.async_show_form(
             step_id=step_id,
             errors=errors,
             last_step=True,
-            data_schema=probatio.Schema(
-                {
-                    probatio.Required(
-                        "url", default=values.get("url", DEFAULT_URL)
-                    ): str,
-                    probatio.Optional("assist_bridge_token"): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    ),
-                }
-            ),
+            data_schema=probatio.Schema(fields),
         )
 
 

@@ -9,10 +9,11 @@
       },
       "reconfigure": {
         "title": "Reconfigure Home Pi",
-        "description": "Update the shared server URL. Enter the current bridge token to keep using Assist tools, or leave it empty to disable them.",
+        "description": "Update the shared server URL. Leave the bridge token blank to keep it, enter a new one to replace it, or turn on Remove saved bridge token to disable Assist device control.",
         "data": {
           "url": "Server URL",
-          "assist_bridge_token": "Assist bridge token"
+          "assist_bridge_token": "Assist bridge token",
+          "remove_bridge_token": "Remove saved bridge token"
         }
       },
       "home_pi": {
@@ -39,6 +40,10 @@
     },
     "error": {
       "invalid_url": "Enter a valid HTTP or HTTPS server URL.",
+      "cannot_connect": "Could not connect to Home Pi. Check that the server is running and reachable from Home Assistant.",
+      "wrong_service": "This URL did not respond as a compatible Home Pi server. Check the URL and update the Home Pi backend if needed.",
+      "invalid_bridge_token": "Home Pi rejected the bridge token. Enter the token configured on the Home Pi server, or remove it to continue without Assist device control.",
+      "conflicting_bridge_token": "Enter a new bridge token or choose to remove the saved token, not both.",
       "invalid_roam_url": "Use HTTPS or a loopback HTTP address."
     },
     "abort": {

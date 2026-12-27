@@ -10,7 +10,7 @@ You need Home Assistant 2026.12.3 or later and one of the backends below. Make s
 
 ### Home Pi
 
-Use Home Pi for conversation agents and AI tasks.
+Use Home Pi for conversation agents and AI tasks. Update the Home Pi app or standalone server before adding or reconfiguring the integration. Home Assistant checks that the backend is reachable and supports connection validation.
 
 - **Recommended:** Install the [Home Pi app for Home Assistant](https://github.com/narkaTee/home-pi/tree/main/apps/home-pi).
 - **Experimental:** Run the [standalone Home Pi server](https://github.com/narkaTee/home-pi/tree/main/apps/pi-server).
@@ -69,7 +69,7 @@ Use the **Generate image** action to create images from a prompt. Your Home Pi p
 For the Home Pi app:
 
 1. Set a random **Assist bridge token** in the app’s configuration, then restart the app.
-2. Enter the same token when adding or reconfiguring the Home Pi service in Home Assistant. Leave it blank if you don’t want Pi to control devices.
+2. Enter the same token when adding the Home Pi service. Leave it blank during initial setup if you don’t want Pi to control devices. When reconfiguring, leave it blank to keep the saved token, enter a new one to replace it, or turn on **Remove saved bridge token** to disable device control.
 3. Select your Home Pi conversation agent in Assist and expose the devices you want it to control.
 
 Keep the app port private. To test that Pi handles the command, turn off **Prefer handling commands locally** in your Assist pipeline and try a command with an exposed test light.
