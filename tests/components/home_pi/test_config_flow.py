@@ -1,7 +1,8 @@
 """Exercise the setup flows through Home Assistant's config entry manager."""
 
 import json
-from unittest.mock import AsyncMock, MagicMock
+from collections.abc import Callable
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 from aiohttp import WSMessage, WSMsgType
 from homeassistant.config_entries import (
@@ -9,14 +10,18 @@ from homeassistant.config_entries import (
     SOURCE_USER,
     ConfigEntryState,
 )
+from homeassistant.const import CONF_PROMPT
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import llm
+from homeassistant.helpers.selector import TemplateSelector
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.home_pi.const import AI_TASK_DATA, CONVERSATION, DOMAIN, PI_ROAM
 
 from .conftest import SERVER_URL
+from .pi_socket import PiPeer, PiTurn
 
 
 async def test_service_setup_recovers_and_rejects_duplicate(
@@ -105,6 +110,106 @@ async def test_subentry_setup_and_reconfiguration(
         == entity_id
     )
     assert hass.states.get(entity_id) is not None
+
+
+async def test_conversation_instructions_can_be_edited_and_reset(
+    hass: HomeAssistant,
+    home_pi: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    pi_websocket: Callable[[PiPeer], Mock],
+) -> None:
+    """Edit rendered instructions per agent and leave Assist context intact."""
+    flow = hass.config_entries.subentries
+    handler = (home_pi.entry_id, CONVERSATION)
+    form = await flow.async_init(handler, context={"source": SOURCE_USER})
+    assert CONF_PROMPT not in form["data_schema"].schema
+    flow.async_abort(form["flow_id"])
+
+    hass.config_entries.async_update_entry(
+        home_pi, data={**home_pi.data, "assist_bridge_token": "test-token"}
+    )
+    await hass.async_block_till_done()
+    form = await flow.async_init(handler, context={"source": SOURCE_USER})
+    fields = form["data_schema"].schema
+    assert isinstance(fields[CONF_PROMPT], TemplateSelector)
+    key = next(key for key in fields if key.schema == CONF_PROMPT)
+    assert key.description["suggested_value"] == llm.DEFAULT_INSTRUCTIONS_PROMPT
+
+    settings = {"name": "Kitchen assistant", "profile_id": "conversation"}
+    result = await flow.async_configure(
+        form["flow_id"], {**settings, CONF_PROMPT: "Say hello to {{ ha_name }}."}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    subentry_id = next(
+        entry.subentry_id
+        for entry in home_pi.get_subentries_of_type(CONVERSATION)
+        if entry.title == settings["name"]
+    )
+    entity_id = entity_registry.async_get_entity_id("conversation", DOMAIN, subentry_id)
+    assert entity_id is not None
+    assert (
+        home_pi.subentries[subentry_id].data[CONF_PROMPT]
+        == "Say hello to {{ ha_name }}."
+    )
+    context = {"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id}
+
+    form = await flow.async_init(handler, context=context)
+    key = next(key for key in form["data_schema"].schema if key.schema == CONF_PROMPT)
+    assert key.description["suggested_value"] == "Say hello to {{ ha_name }}."
+    result = await flow.async_configure(
+        form["flow_id"], {**settings, CONF_PROMPT: "You serve {{ ha_name }}."}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+
+    def assert_prompt(peer: PiPeer, opening: str) -> None:
+        turn = next(command for command in peer.commands if command["op"] == "turn")
+        assert turn["systemPrompt"].startswith(opening)
+        assert (
+            "\n".join(turn["assist"]["prompt"].splitlines()[:-1])
+            in turn["systemPrompt"]
+        )
+
+    async def conversation_turn() -> PiPeer:
+        peer = PiPeer(PiTurn("OK"))
+        pi_websocket(peer)
+        reply = await hass.services.async_call(
+            "conversation",
+            "process",
+            {"agent_id": entity_id, "text": "Hi", "language": "en"},
+            blocking=True,
+            return_response=True,
+        )
+        assert reply["response"]["speech"]["plain"]["speech"] == "OK"
+        return peer
+
+    assert_prompt(
+        await conversation_turn(), f"You serve {hass.config.location_name}.\n"
+    )
+
+    hass.config_entries.async_update_entry(home_pi, data={"url": SERVER_URL})
+    await hass.async_block_till_done()
+    form = await flow.async_init(handler, context=context)
+    assert CONF_PROMPT not in form["data_schema"].schema
+    await flow.async_configure(form["flow_id"], settings)
+    assert (
+        home_pi.subentries[subentry_id].data[CONF_PROMPT] == "You serve {{ ha_name }}."
+    )
+    await hass.async_block_till_done()
+
+    hass.config_entries.async_update_entry(
+        home_pi, data={**home_pi.data, "assist_bridge_token": "test-token"}
+    )
+    await hass.async_block_till_done()
+    form = await flow.async_init(handler, context=context)
+    result = await flow.async_configure(
+        form["flow_id"], {**settings, CONF_PROMPT: "  "}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert CONF_PROMPT not in home_pi.subentries[subentry_id].data
+    assert_prompt(await conversation_turn(), llm.DEFAULT_INSTRUCTIONS_PROMPT)
 
 
 async def test_roam_service_pairs_and_runs_a_text_conversation(
@@ -228,6 +333,9 @@ async def test_roam_service_pairs_and_runs_a_text_conversation(
     }
     request = socket.send_json.call_args.args[0]
     assert request["kind"] == "run"
+    assert request["prompt"].endswith(
+        "If the outcome is unknown, do not retry the action."
+    )
     assert request["messages"] == [
         {"role": "user", "text": "Hi"},
         {"role": "assistant", "text": "Hello from Roam"},

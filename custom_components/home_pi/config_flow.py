@@ -5,12 +5,15 @@ from urllib.parse import urlsplit
 
 import probatio
 from homeassistant import config_entries
+from homeassistant.const import CONF_PROMPT
 from homeassistant.core import callback
+from homeassistant.helpers import llm
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TemplateSelector,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -161,6 +164,7 @@ class HomePiEntityFlow(config_entries.ConfigSubentryFlow):
     default_name: str
     default_profile: str
     roam_kind: str
+    supports_system_prompt = False
 
     async def async_step_user(self, user_input=None):
         if self._get_entry().data.get("backend") == PI_ROAM:
@@ -232,32 +236,52 @@ class HomePiEntityFlow(config_entries.ConfigSubentryFlow):
 
     def _configure(self, step_id, user_input, subentry=None):
         errors = {}
+        entry = self._get_entry()
+        edit_system_prompt = self.supports_system_prompt and bool(
+            entry.data.get("assist_bridge_token")
+        )
         name = subentry.title if subentry else self.default_name
         profile = subentry.data["profile_id"] if subentry else self.default_profile
+        system_prompt = subentry.data.get(CONF_PROMPT) if subentry else None
         if user_input is not None:
             name = user_input["name"].strip()
             profile = user_input["profile_id"].strip()
+            if edit_system_prompt:
+                system_prompt = user_input.get(CONF_PROMPT, "")
             if not name:
                 errors["name"] = "invalid_name"
             if not PROFILE_ID.fullmatch(profile):
                 errors["profile_id"] = "invalid_profile"
             if not errors:
                 data = {"profile_id": profile}
+                if system_prompt and system_prompt.strip() not in (
+                    "",
+                    llm.DEFAULT_INSTRUCTIONS_PROMPT.strip(),
+                ):
+                    data[CONF_PROMPT] = system_prompt
                 if subentry is not None:
                     return self.async_update_and_abort(
-                        self._get_entry(), subentry, title=name, data=data
+                        entry, subentry, title=name, data=data
                     )
                 return self.async_create_entry(title=name, data=data)
 
+        fields = {
+            probatio.Required("name", default=name): str,
+            probatio.Required("profile_id", default=profile): str,
+        }
+        if edit_system_prompt:
+            fields[
+                probatio.Optional(
+                    CONF_PROMPT,
+                    description={
+                        "suggested_value": system_prompt
+                        if system_prompt is not None
+                        else llm.DEFAULT_INSTRUCTIONS_PROMPT
+                    },
+                )
+            ] = TemplateSelector()
         return self.async_show_form(
-            step_id=step_id,
-            errors=errors,
-            data_schema=probatio.Schema(
-                {
-                    probatio.Required("name", default=name): str,
-                    probatio.Required("profile_id", default=profile): str,
-                }
-            ),
+            step_id=step_id, errors=errors, data_schema=probatio.Schema(fields)
         )
 
 
@@ -267,6 +291,7 @@ class HomePiConversationFlow(HomePiEntityFlow):
     default_name = "Home Pi Conversation"
     default_profile = "conversation"
     roam_kind = "conversation"
+    supports_system_prompt = True
 
 
 class HomePiAITaskFlow(HomePiEntityFlow):

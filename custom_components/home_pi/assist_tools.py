@@ -9,6 +9,7 @@ from homeassistant.helpers import llm
 
 _LOGGER = logging.getLogger(__name__)
 _TOOL_PREFIX = "ha__"
+ASSIST_TOOL_PREFIX_HINT = f"Home Assistant tools have the {_TOOL_PREFIX} prefix."
 
 
 class AssistTools:
@@ -20,9 +21,9 @@ class AssistTools:
 
     def offer(self) -> dict:
         return {
+            # Keep the existing prompt for clients that use the legacy tool offer.
             "prompt": (
-                f"{self.api.api_prompt}\n"
-                f"Home Assistant tools have the {_TOOL_PREFIX} prefix. "
+                f"{self.api.api_prompt}\n{ASSIST_TOOL_PREFIX_HINT} "
                 "Only confirm actions after a successful tool result. "
                 "If the outcome is unknown, do not retry the action."
             ),

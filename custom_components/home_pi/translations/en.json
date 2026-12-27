@@ -57,14 +57,22 @@
           "title": "Add conversation agent",
           "data": {
             "name": "Name",
-            "profile_id": "Profile ID"
+            "profile_id": "Profile ID",
+            "prompt": "System prompt"
+          },
+          "data_description": {
+            "prompt": "Instruct how this agent should respond. This can be a Home Assistant template. Leave blank for the default instructions. Assist context and rules are added separately."
           }
         },
         "reconfigure": {
           "title": "Reconfigure conversation agent",
           "data": {
             "name": "Name",
-            "profile_id": "Profile ID"
+            "profile_id": "Profile ID",
+            "prompt": "System prompt"
+          },
+          "data_description": {
+            "prompt": "Instruct how this agent should respond. This can be a Home Assistant template. Leave blank for the default instructions. Assist context and rules are added separately."
           }
         },
         "pair_roam": {

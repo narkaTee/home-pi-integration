@@ -46,6 +46,7 @@ async def test_conversation_reuses_the_saved_pi_session(
     second = peer.commands[second_start:]
     assert [command["op"] for command in second] == ["attach", "turn"]
     assert all(command["sessionId"] == SESSION_ID for command in second)
+    assert "systemPrompt" not in second[-1]
     assert not peer.frames
 
 
@@ -69,7 +70,7 @@ async def test_conversation_executes_an_assist_tool(
     assert hass.states.is_state(helper_id, "off")
 
     tool = ToolCall("ha__intent__HassTurnOn", {"name": "Test switch"})
-    peer = PiPeer(PiTurn("The switch is on", tool_call=tool))
+    peer = PiPeer(PiTurn("The switch is on", tool_call=tool), PiTurn("Yes"))
     connect = pi_websocket(peer)
     result = await hass.services.async_call(
         "conversation",
@@ -88,8 +89,34 @@ async def test_conversation_executes_an_assist_tool(
     assert connect.call_args.kwargs["headers"] == {"Authorization": "Bearer test-token"}
     turn = next(command for command in peer.commands if command["op"] == "turn")
     assert tool.name in {offered["name"] for offered in turn["assist"]["tools"]}
+    assert turn["text"] == "Turn on the test switch"
+    assert turn["systemPrompt"].startswith(
+        "You are a voice assistant for Home Assistant."
+    )
+    assert "names: Test switch" in turn["systemPrompt"]
+    assert turn["systemPrompt"].endswith("Home Assistant tools have the ha__ prefix.")
+    assert (
+        "If the outcome is unknown, do not retry the action."
+        not in turn["systemPrompt"]
+    )
     tool_result = next(
         command for command in peer.commands if command["op"] == "tool_result"
     )
     assert tool_result["callId"] == tool.call_id
     assert tool_result["result"]["error"] is False
+
+    follow_up = await hass.services.async_call(
+        "conversation",
+        "process",
+        {
+            "agent_id": "conversation.home_pi_conversation",
+            "language": "en",
+            "text": "Did that work?",
+            "conversation_id": result["conversation_id"],
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert follow_up is not None
+    assert follow_up["response"]["speech"]["plain"]["speech"] == "Yes"
+    assert peer.commands[-1]["systemPrompt"] == turn["systemPrompt"]

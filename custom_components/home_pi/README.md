@@ -18,13 +18,15 @@ Evaluation is not supported. AI tasks do not receive Home Assistant tools. Gener
 
 Assist streams Pi's assistant text through the HA chat log. Pi keeps conversation history and tool results on disk. The integration keeps the HA conversation ID to Pi session ID mapping in memory, so a Core restart does not preserve that mapping.
 
+With the bridge token configured, **Add conversation agent** and **Reconfigure conversation agent** offer a **System prompt** template. It applies to that Home Assistant agent, even when other agents use the same Pi profile. Clear the field to use Home Assistant's default voice instructions. Home Assistant still adds the Assist device context and rules separately.
+
 ## Enable Assist device control
 
 1. Set a random **Assist bridge token** (`assist_bridge_token`) in the Home Pi app's configuration and restart the app.
 2. Enter the same token when adding or reconfiguring the Home Pi service. An empty token keeps its conversation agents text only.
 3. Select Home Pi as the conversation agent for your Assist pipeline. Expose a test light to Assist. To test that Pi uses the tools, turn off **Prefer handling commands locally** for that pipeline.
 
-The integration offers Home Assistant's Assist tools for the current turn. Home Assistant executes them with the original request's user, language and device context. Timer tools depend on the originating device's capabilities. Tools expire when the turn ends or its socket closes. Standalone Pi and browser turns do not receive these tools, and no MCP setup is required.
+With the bridge token configured, the original Home Pi integration sends the complete Home Assistant system prompt on every turn. It uses the agent's instructions and Assist context in place of Pi's profile prompt. It also offers Home Assistant's Assist tools for the current turn. Home Assistant executes them with the original request's user, language and device context. Timer tools depend on the originating device's capabilities. Tools expire when the turn ends or its socket closes. Standalone Pi and browser turns do not receive these tools, and no MCP setup is required.
 
 Do not expose the app port. The bridge token is used only on the trusted internal connection. A dropped connection does not replay the turn or tool calls. An action already sent to Home Assistant may have run even if Pi did not receive the result.
 

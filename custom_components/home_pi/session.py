@@ -78,11 +78,14 @@ class SessionSocket:
         text: str,
         *,
         images: list[TurnImage] | None = None,
+        system_prompt: str | None = None,
         assist: dict | None = None,
         call_tool: Callable[[str, dict], Awaitable[dict]] | None = None,
     ) -> AsyncIterator[dict]:
         """Yield assistant deltas and handle tool calls for this turn only."""
         fields: dict[str, Any] = {}
+        if system_prompt is not None:
+            fields["systemPrompt"] = system_prompt
         if assist is not None:
             fields["assist"] = assist
         if images:
