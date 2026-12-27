@@ -19,3 +19,11 @@ uv run --locked ruff check
 uv run --locked ruff format --check
 uv run --locked pyright
 ```
+
+## Marketplace releases
+
+1. Confirm that the standalone repository is public, has a description and topics, and has issues enabled. The Home Pi app repository is separate and is not submitted to the Marketplace.
+2. Keep the minimum Home Assistant version in `hacs.json` aligned with the oldest version verified for the release. Set the version in `custom_components/home_pi/manifest.json` to match the release tag.
+3. Wait for hassfest, Marketplace validation, and Python checks to pass on the release commit.
+4. Publish a GitHub release. On a clean Home Assistant instance, use **Settings → Marketplace → Add from link** to install it, set up a Home Pi conversation agent, and verify an Assist response. Test updating from the previous release when one exists.
+5. For the first catalog submission, follow the [Marketplace catalog guide](https://contributors.home-assistant.io/marketplace/guides/catalog/) and include links to the release and passing validation runs.
