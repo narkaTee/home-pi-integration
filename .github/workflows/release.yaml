@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full integration commit SHA on main (defaults to the dispatch commit)
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: integration-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require main
+        run: |
+          if [[ $GITHUB_REF != refs/heads/main ]]; then
+            echo 'Dispatch this workflow from main.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source, version, and validation
+        id: metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_SHA: ${{ inputs.source_sha }}
+        run: |
+          source=${REQUESTED_SHA:-$GITHUB_SHA}
+          if [[ ! $source =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$source" "$GITHUB_SHA"; then
+            echo 'Expected a full integration commit SHA reachable from main.' >&2
+            exit 1
+          fi
+          version=$(git show "$source:custom_components/home_pi/manifest.json" |
+            jq -er '.version | strings | select(test("^(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$"))')
+          runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/validate.yaml/runs" \
+            -f head_sha="$source" -f branch=main -f event=push -f per_page=1)
+          if ! validation=$(jq -er --arg source "$source" '
+            .workflow_runs[0] | select(.head_sha == $source and .conclusion == "success") | .html_url
+          ' <<< "$runs"); then
+            printf 'The latest validation run for %s on main must pass before release.\n' "$source" >&2
+            jq -r '.workflow_runs[0].html_url // empty' <<< "$runs" >&2
+            exit 1
+          fi
+          printf 'source=%s\ntag=v%s\nvalidation=%s\n' "$source" "$version" "$validation" >> "$GITHUB_OUTPUT"
+      - name: Tag and publish the integration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ steps.metadata.outputs.source }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+          VALIDATION: ${{ steps.metadata.outputs.validation }}
+        run: |
+          check_tag() {
+            local ref="refs/tags/$TAG" refs actual
+            refs=$(git ls-remote origin "$ref" "$ref^{}")
+            actual=$(awk -v ref="$ref" '
+              $2 == ref { direct = $1 }
+              $2 == ref "^{}" { peeled = $1 }
+              END { print (peeled ? peeled : direct) }
+            ' <<< "$refs")
+            if [[ -z $actual && $1 == optional ]]; then return; fi
+            if [[ $actual != "$SOURCE" ]]; then
+              printf 'Expected %s to point to %s, found %s.\n' "$TAG" "$SOURCE" "${actual:-no tag}" >&2
+              exit 1
+            fi
+          }
+          check_tag optional
+          if release=$(gh release view "$TAG" --json url,isDraft,isPrerelease); then
+            jq -e '(.isDraft or .isPrerelease) | not' <<< "$release" > /dev/null
+            url=$(jq -er .url <<< "$release")
+          else
+            url=$(gh release create "$TAG" --target "$SOURCE" --title "Home Pi integration $TAG" --generate-notes)
+          fi
+          check_tag required
+          {
+            printf '### Home Pi integration %s\n\n' "$TAG"
+            printf 'Source: %s\n\n' "$SOURCE"
+            printf '[Validation](%s) · [GitHub Release](%s)\n' "$VALIDATION" "$url"
+          } >> "$GITHUB_STEP_SUMMARY"
